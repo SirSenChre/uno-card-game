@@ -328,6 +328,50 @@ describe('koniec gry', () => {
   });
 });
 
+describe('wyjście gracza', () => {
+  const hands = { a: ['red 1', 'red 2'], b: ['red 3', 'red 4'], c: ['red 6', 'red 7'], d: ['red 8', 'red 9'] };
+
+  test('karty wracają na spód talii, a tura innych się nie zmienia', () => {
+    for (const leaver of ['a', 'd']) {
+      const game = setupGame({ hands, draw: ['green 1'] });
+      game.turnIndex = 2;
+      assert.deepEqual(game.removePlayer(leaver), [{ type: 'cards_returned', playerId: leaver, count: 2 }]);
+      assert.equal(current(game), 'c');
+      assert.equal(game.drawPile.length, 3);
+      assert.equal(cardName(game.drawPile.at(-1)), 'green 1');
+    }
+  });
+
+  test('gdy wychodzi gracz na ruchu, gra następny zgodnie z kierunkiem', () => {
+    for (const [turnIndex, direction, next] of [[0, 1, 'b'], [3, 1, 'a'], [0, -1, 'd'], [3, -1, 'c']]) {
+      const game = setupGame({ hands });
+      Object.assign(game, { turnIndex, direction });
+      const events = game.removePlayer(current(game));
+      assert.deepEqual(events.at(-1), { type: 'turn_changed', playerId: next });
+      assert.equal(current(game), next);
+    }
+  });
+
+  test('wyjście po dobraniu karty nie blokuje następnego gracza', () => {
+    const game = setupGame({ hands, draw: ['green 1', 'red 0'] });
+    game.drawCard('a');
+    game.removePlayer('a');
+    assert.equal(game.viewFor('b').canDraw, true);
+  });
+
+  test('nie można złapać gracza, który wyszedł', () => {
+    const game = setupGame({ hands });
+    play(game, 'a', 'red 1');
+    game.removePlayer('a');
+    throwsCode(() => game.catchUno('b', 'a'), 'nothing_to_catch');
+  });
+
+  test('ostatni pozostały gracz wygrywa', () => {
+    const game = setupGame({ hands: { a: ['red 1'], b: ['red 2'] } });
+    assert.deepEqual(game.removePlayer('b').at(-1), { type: 'game_over', winnerIds: ['a'], reason: 'players_left' });
+  });
+});
+
 describe('prywatność', () => {
   test('dobrane karty widzi tylko ten, kto je dobrał', () => {
     const game = setupGame({ hands: { a: ['red draw_2', 'red 1', 'red 7'], b: ['red 2'], c: ['red 3'] } });

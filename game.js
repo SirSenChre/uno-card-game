@@ -219,6 +219,34 @@ class Game {
     ];
   }
 
+  /**
+   * Gracz opuszcza partię na stałe. Jego karty trafiają na spód talii,
+   * a gdy zostanie jedna osoba, wygrywa.
+   */
+  removePlayer(playerId) {
+    this.#requirePlaying();
+    const player = this.#requirePlayer(playerId);
+    const index = this.players.indexOf(player);
+    const wasCurrent = index === this.turnIndex;
+
+    this.players.splice(index, 1);
+    this.drawPile.unshift(...this.#shuffle(player.hand));
+    this.emptyTurns = 0;
+    if (this.unoPendingId === playerId) this.unoPendingId = null;
+
+    const events = [{ type: 'cards_returned', playerId, count: player.hand.length }];
+    if (wasCurrent) this.drawnCardId = null;
+    // Po usunięciu następny gracz jest już pod tym samym indeksem,
+    // chyba że gramy w przeciwnym kierunku.
+    if (index < this.turnIndex || (wasCurrent && this.direction === -1)) this.turnIndex -= 1;
+    this.turnIndex = (this.turnIndex + this.players.length) % this.players.length;
+
+    if (this.players.length === 1) {
+      return [...events, this.#finish([this.players[0].id], 'players_left')];
+    }
+    return wasCurrent ? [...events, this.#turnChanged()] : events;
+  }
+
   /** Stan widziany przez gracza: własne karty, a o rywalach tylko ich liczba. */
   viewFor(playerId) {
     const viewer = this.#requirePlayer(playerId);

@@ -66,3 +66,19 @@ for (let count = 2; count <= 10; count += 1) {
     }
   });
 }
+
+test('losowe partie, z których gracze wychodzą w trakcie', () => {
+  for (let seed = 0; seed < 100; seed += 1) {
+    const randomInt = seededRandomInt(seed);
+    const { game } = startGame(['a', 'b', 'c', 'd', 'e', 'f'], { randomInt });
+    for (let moves = 0; game.phase === 'playing'; moves += 1) {
+      assert.ok(moves < MOVE_LIMIT, `partia ${seed} się nie kończy`);
+      const events = randomInt(25) === 0
+        ? game.removePlayer(game.players[randomInt(game.players.length)].id)
+        : randomMove(game, randomInt);
+      assertAllCardsPresent(game);
+      assertNothingLeaks(game, events);
+    }
+    assert.ok(game.winnerIds.length > 0);
+  }
+});
