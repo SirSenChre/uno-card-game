@@ -32,6 +32,7 @@ test('serwer wysyła grafiki z poprawnym typem', async () => {
     const response = await fetch(baseUrl + path);
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get('content-type'), types[path.split('.').pop()], path);
+    assert.match(response.headers.get('cache-control'), /max-age=86400/);
     await response.arrayBuffer();
   }));
 });

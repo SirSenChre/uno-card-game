@@ -1,4 +1,5 @@
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
@@ -10,6 +11,8 @@ const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 export function createGameServer(roomOptions) {
   const app = express();
   app.disable('x-powered-by');
+  // Grafiki się nie zmieniają, a animacje często pokazują te same karty.
+  app.use('/cards', express.static(join(PUBLIC_DIR, 'cards'), { maxAge: '1d' }));
   app.use(express.static(PUBLIC_DIR));
 
   const httpServer = createServer(app);
