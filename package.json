@@ -7,7 +7,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test \"test/*.test.js\""
+    "test": "node --test \"test/*.test.js\"",
+    "lint": "eslint --max-warnings 0 ."
   },
   "engines": {
     "node": ">=22"
@@ -17,6 +18,8 @@
     "socket.io": "^4.8.4"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
     "socket.io-client": "^4.8.4"
   }
 }

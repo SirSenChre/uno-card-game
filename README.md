@@ -50,6 +50,14 @@ npm test
 
 Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót do gry oraz pełne partie czterech klientów Socket.IO z rozłączeniami. Wygląd i animacje sprawdza się ręcznie w przeglądarce.
 
+Kod sprawdza też ESLint:
+
+```
+npm run lint
+```
+
+Po wysłaniu zmian na GitHub testy i ESLint uruchamiają się same na Node.js 22 i 24.
+
 ## Struktura
 
 - `server.js` – serwer HTTP i Socket.IO
@@ -76,6 +84,8 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 - `public/og-image.png` – obrazek w podglądzie linku
 - `public/cards/` – grafiki kart i rewers
 - `test/` – testy
+- `eslint.config.js` – reguły ESLint, osobno dla serwera i przeglądarki
+- `.github/workflows/ci.yml` – testy i ESLint na GitHubie
 
 ## Decyzje
 
