@@ -6,12 +6,104 @@
   <title>UNO</title>
   <link rel="icon" href="/cards/back.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/game.css">
+  <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <main>
+  <p id="offline" class="banner" role="status" hidden>Brak połączenia. Łączę ponownie…</p>
+
+  <main id="screen-loading" class="screen">
     <h1>UNO</h1>
-    <p>Gra jest w budowie.</p>
-    <p><a href="/preview.html">Podgląd kart</a></p>
+    <p>Łączenie z serwerem…</p>
+    <noscript>Gra wymaga włączonego JavaScriptu.</noscript>
   </main>
+
+  <main id="screen-home" class="screen" hidden>
+    <h1>UNO</h1>
+    <form id="join-form" class="stack">
+      <label>
+        Twój nick
+        <input id="nick" maxlength="16" autocomplete="nickname" required>
+      </label>
+      <label>
+        Kod pokoju
+        <input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </label>
+      <button type="submit" class="primary">Dołącz do pokoju</button>
+      <p class="center">albo</p>
+      <button type="button" id="create">Utwórz nowy pokój</button>
+    </form>
+  </main>
+
+  <main id="screen-lobby" class="screen" hidden>
+    <h1>Pokój <span id="lobby-code"></span></h1>
+    <div class="stack">
+      <label>
+        Link dla znajomych
+        <input id="room-link" readonly>
+      </label>
+      <button type="button" id="copy-link">Kopiuj link</button>
+    </div>
+    <h2>Gracze (<span id="lobby-count"></span>/10)</h2>
+    <ul id="lobby-players" class="player-list"></ul>
+    <p id="lobby-hint"></p>
+    <div class="stack">
+      <button type="button" id="start" class="primary">Rozpocznij grę</button>
+      <button type="button" class="leave">Wyjdź z pokoju</button>
+    </div>
+  </main>
+
+  <main id="screen-game" class="screen" hidden>
+    <ul id="opponents" class="opponents" aria-label="Rywale"></ul>
+
+    <section id="result" class="result" hidden>
+      <h1 id="result-title"></h1>
+      <p id="result-reason"></p>
+      <button type="button" id="again" class="primary">Jeszcze raz</button>
+      <p id="again-hint"></p>
+    </section>
+
+    <section class="table" aria-label="Stół">
+      <button type="button" id="draw-pile" class="card" aria-label="Dobierz kartę">
+        <img src="/cards/back.svg" alt="">
+      </button>
+      <div class="card"><img id="top-card" alt=""></div>
+      <p class="table-info">
+        <span>Kolor: <strong id="color"></strong></span>
+        <span>Kierunek: <strong id="direction"></strong></span>
+        <span>W talii: <strong id="pile-count"></strong></span>
+      </p>
+    </section>
+
+    <p id="turn" class="turn" role="status"></p>
+
+    <div class="actions">
+      <button type="button" id="draw">Dobierz</button>
+      <button type="button" id="pass">Pasuj</button>
+      <button type="button" id="uno">UNO!</button>
+      <button type="button" id="catch" class="danger" hidden></button>
+    </div>
+
+    <h2>Twoje karty (<span id="hand-count"></span>)</h2>
+    <div id="hand" class="hand"></div>
+
+    <h2>Przebieg gry</h2>
+    <ol id="log" class="log"></ol>
+    <button type="button" class="leave">Wyjdź z gry</button>
+  </main>
+
+  <main id="screen-replaced" class="screen" hidden>
+    <h1>Gra otwarta gdzie indziej</h1>
+    <p>Twoje miejsce jest teraz używane w innej karcie lub na innym urządzeniu.</p>
+    <button type="button" id="take-back" class="primary">Graj tutaj</button>
+  </main>
+
+  <dialog id="color-dialog" aria-labelledby="color-title">
+    <h2 id="color-title">Wybierz kolor</h2>
+    <div id="color-options" class="color-options"></div>
+    <button type="button" id="color-cancel">Anuluj</button>
+  </dialog>
+
+  <p id="toast" class="toast" role="alert" hidden></p>
 </body>
 </html>

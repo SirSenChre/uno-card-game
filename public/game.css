@@ -1,0 +1,252 @@
+/* Prosty układ na potrzeby etapu 4. Właściwy wygląd powstanie w etapie 5. */
+
+[hidden] {
+  display: none !important;
+}
+
+.screen {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+h1,
+h2,
+p {
+  margin: 0 0 12px;
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  margin-top: 20px;
+  font-size: 1rem;
+}
+
+.stack {
+  display: grid;
+  gap: 12px;
+}
+
+.center {
+  margin: 0;
+  text-align: center;
+}
+
+label {
+  display: grid;
+  gap: 4px;
+}
+
+input,
+button {
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 8px;
+  color: #111;
+  font: inherit;
+}
+
+input {
+  width: 100%;
+  font-size: 1rem;
+}
+
+button {
+  background: #e5e7eb;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button.primary {
+  background: #ffdd55;
+  font-weight: bold;
+}
+
+button.danger {
+  background: #d40000;
+  color: #fff;
+  font-weight: bold;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+
+.player-list,
+.opponents,
+.log {
+  margin: 0 0 12px;
+  padding: 0;
+  list-style: none;
+}
+
+.player-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid rgb(255 255 255 / 0.2);
+  overflow-wrap: anywhere;
+}
+
+.opponents {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  gap: 8px;
+}
+
+.opponents li {
+  display: grid;
+  align-content: start;
+  padding: 6px 8px;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.25);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+.opponents .current {
+  border-color: #ffdd55;
+}
+
+.table {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.table .card {
+  flex: 0 0 84px;
+}
+
+.table-info {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+
+button.card {
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  background: #fff;
+}
+
+[data-color='red'] { background: #d40000; color: #fff; }
+[data-color='yellow'] { background: #ffcc00; color: #111; }
+[data-color='green'] { background: #217a45; color: #fff; }
+[data-color='blue'] { background: #1f5fd0; color: #fff; }
+
+#color {
+  padding: 2px 8px;
+  border-radius: 6px;
+}
+
+.turn {
+  margin: 12px 0;
+  font-size: 1.1rem;
+  font-weight: bold;
+}
+
+.my-turn {
+  color: #ffdd55;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+#catch {
+  grid-column: 1 / -1;
+}
+
+#uno[aria-pressed='true'] {
+  background: #ffdd55;
+  font-weight: bold;
+}
+
+.hand {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 8px;
+}
+
+.hand .playable {
+  outline: 3px solid #ffdd55;
+}
+
+.hand .drawn {
+  outline-color: #fff;
+}
+
+.log {
+  max-height: 160px;
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.result {
+  margin-bottom: 16px;
+  padding: 16px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.35);
+}
+
+.result p:empty {
+  display: none;
+}
+
+dialog {
+  width: min(320px, calc(100vw - 32px));
+  border: 0;
+  border-radius: 12px;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+dialog h2 {
+  margin-top: 0;
+}
+
+.color-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.color-options button {
+  min-height: 64px;
+  font-weight: bold;
+}
+
+.banner,
+.toast {
+  position: fixed;
+  right: 16px;
+  left: 16px;
+  z-index: 10;
+  max-width: 608px;
+  margin: 0 auto;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #111;
+  text-align: center;
+}
+
+.banner {
+  top: 8px;
+}
+
+.toast {
+  bottom: 16px;
+}
