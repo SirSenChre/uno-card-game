@@ -1,13 +1,109 @@
+import { createServer } from 'node:http';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
+import { Server } from 'socket.io';
+import { GameError } from './game.js';
+import { RoomManager } from './rooms.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 
-export function createApp() {
+export function createGameServer(roomOptions) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.static(PUBLIC_DIR));
-  return app;
+
+  const httpServer = createServer(app);
+  const io = new Server(httpServer, {
+    // Zerwane połączenie telefonu wykrywamy najpóźniej po ok. 20 s.
+    pingInterval: 10_000,
+    pingTimeout: 10_000,
+    maxHttpBufferSize: 10_000,
+  });
+  const rooms = new RoomManager(roomOptions);
+  io.on('connection', (socket) => handleSocket(socket, rooms));
+
+  return {
+    httpServer,
+    rooms,
+    async close() {
+      await io.close();
+      rooms.close();
+    },
+  };
+}
+
+function handleSocket(socket, rooms) {
+  // Miejsce zajmowane przez to połączenie: { room, player } albo null.
+  let session = null;
+
+  const connection = {
+    send: (update) => socket.emit('update', update),
+    replaced() {
+      session = null;
+      socket.emit('session_replaced');
+      socket.disconnect();
+    },
+  };
+
+  /** Klient dostaje w odpowiedzi { ok: true, ... } albo { ok: false, code, message }. */
+  function on(name, handler) {
+    socket.on(name, (...args) => {
+      const reply = typeof args.at(-1) === 'function' ? args.pop() : () => {};
+      const payload = args[0] !== null && typeof args[0] === 'object' ? args[0] : {};
+      try {
+        reply({ ok: true, ...handler(payload) });
+      } catch (error) {
+        if (error instanceof GameError) {
+          reply({ ok: false, code: error.code, message: error.message });
+        } else {
+          console.error(`Błąd podczas obsługi ${name}:`, error);
+          reply({ ok: false, code: 'internal_error', message: 'Błąd serwera.' });
+        }
+      }
+    });
+  }
+
+  function onEnter(name, enter) {
+    on(name, (payload) => {
+      if (session) throw new GameError('already_in_room', 'Jesteś już w pokoju.');
+      session = enter(payload);
+      const { room, player } = session;
+      return { code: room.code, playerId: player.id, token: player.token };
+    });
+  }
+
+  function onSession(name, handler) {
+    on(name, (payload) => {
+      if (!session) throw new GameError('not_in_room', 'Nie jesteś w żadnym pokoju.');
+      handler(session, payload);
+    });
+  }
+
+  function onMove(name, move) {
+    onSession(name, ({ room, player }, payload) => {
+      room.play((game) => move(game, player.id, payload));
+    });
+  }
+
+  onEnter('room:create', ({ nick }) => rooms.create(nick, connection));
+  onEnter('room:join', ({ code, nick }) => rooms.join(code, nick, connection));
+  onEnter('room:resume', ({ code, token }) => rooms.resume(code, token, connection));
+  onSession('room:leave', ({ room, player }) => {
+    session = null;
+    room.leave(player);
+  });
+
+  onSession('game:start', ({ room, player }) => room.start(player));
+  onMove('game:play', (game, id, { cardId, color, uno }) => game.playCard(id, cardId, { color, uno }));
+  onMove('game:draw', (game, id) => game.drawCard(id));
+  onMove('game:pass', (game, id) => game.pass(id));
+  onMove('game:uno', (game, id) => game.declareUno(id));
+  onMove('game:catch', (game, id, { targetId }) => game.catchUno(id, targetId));
+
+  socket.on('disconnect', () => {
+    session?.room.disconnect(session.player, connection);
+    session = null;
+  });
 }
 
 const isMainModule =
@@ -15,11 +111,12 @@ const isMainModule =
 
 if (isMainModule) {
   const port = Number(process.env.PORT) || 3000;
-  const server = createApp().listen(port, (error) => {
-    if (error) {
-      console.error(`Nie udało się uruchomić serwera: ${error.message}`);
-      process.exit(1);
-    }
-    console.log(`Serwer działa: http://localhost:${server.address().port}`);
+  const { httpServer } = createGameServer();
+  httpServer.on('error', (error) => {
+    console.error(`Nie udało się uruchomić serwera: ${error.message}`);
+    process.exit(1);
+  });
+  httpServer.listen(port, () => {
+    console.log(`Serwer działa: http://localhost:${port}`);
   });
 }

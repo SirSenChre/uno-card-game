@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { after, before, test } from 'node:test';
 import { CARD_BACK_IMAGE, allCardFaces, cardImage } from '../public/cards.js';
-import { createApp } from '../server.js';
+import { createGameServer } from '../server.js';
 
 let server;
 let baseUrl;
 
 before(async () => {
-  server = createApp().listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  baseUrl = `http://127.0.0.1:${server.address().port}`;
+  server = createGameServer();
+  server.httpServer.listen(0, '127.0.0.1');
+  await once(server.httpServer, 'listening');
+  baseUrl = `http://127.0.0.1:${server.httpServer.address().port}`;
 });
 
 after(() => server.close());

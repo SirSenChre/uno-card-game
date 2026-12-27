@@ -1,0 +1,338 @@
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { describe, test } from 'node:test';
+import { CODE_ALPHABET, DEFAULT_OPTIONS } from '../rooms.js';
+import { createDeck } from '../game.js';
+import { startServer } from './client.js';
+
+const FAST = { turnTimeoutMs: 60, seatTimeoutMs: 60, roomTimeoutMs: 60 };
+
+/** Pokój z podanymi graczami; pierwszy jest hostem. */
+async function openRoom(server, nicks) {
+  const clients = [];
+  let code;
+  for (const nick of nicks) {
+    const client = await server.connect();
+    const seat = code
+      ? await client.ok('room:join', { code, nick })
+      : await client.ok('room:create', { nick });
+    code = seat.code;
+    client.seat = seat;
+    clients.push(client);
+  }
+  return { clients, code, room: server.rooms.rooms.get(code) };
+}
+
+async function openGame(server, nicks) {
+  const opened = await openRoom(server, nicks);
+  await opened.clients[0].ok('game:start');
+  await Promise.all(opened.clients.map((client) => client.until(({ state }) => state.phase === 'playing')));
+  return opened;
+}
+
+/** Klient, który ma teraz ruch, i pozostali. */
+function byTurn({ clients, room }) {
+  const { id } = room.game.currentPlayer;
+  return {
+    active: clients.find(({ seat }) => seat.playerId === id),
+    others: clients.filter(({ seat }) => seat.playerId !== id),
+  };
+}
+
+async function rejected(promise, code) {
+  const response = await promise;
+  assert.equal(response.ok, false);
+  assert.equal(response.code, code);
+  assert.equal(typeof response.message, 'string');
+}
+
+describe('pokoje', { concurrency: true }, () => {
+  test('tworzenie i dołączanie, kod bez rozróżniania wielkości liter', async (t) => {
+    const server = await startServer(t);
+    const host = await server.connect();
+    const seat = await host.ok('room:create', { nick: 'Ala' });
+    assert.equal(seat.code.length, 4);
+    assert.ok([...seat.code].every((char) => CODE_ALPHABET.includes(char)));
+
+    const guest = await server.connect();
+    await guest.ok('room:join', { code: ` ${seat.code.toLowerCase()} `, nick: 'Olek' });
+    await host.until(({ state }) => state.players.length === 2);
+    assert.deepEqual(host.state.players.map(({ nick }) => nick), ['Ala', 'Olek']);
+    assert.equal(host.state.hostId, seat.playerId);
+    assert.equal(host.state.phase, 'lobby');
+  });
+
+  test('nick jest czyszczony, skracany do 16 znaków i nie może się powtarzać', async (t) => {
+    const server = await startServer(t);
+    const host = await server.connect();
+    await rejected(host.send('room:create', { nick: ' \u200b ' }), 'invalid_nick');
+    await rejected(host.send('room:create', { nick: { a: 1 } }), 'invalid_nick');
+    const { code } = await host.ok('room:create', { nick: '  <b>Żółć</b>\n\u202e  12345678 ' });
+    assert.equal(host.state.players[0].nick, '<b>Żółć</b> 1234');
+
+    const guest = await server.connect();
+    await rejected(guest.send('room:join', { code, nick: '<B>żółć</B> 1234' }), 'nick_taken');
+    await guest.ok('room:join', { code, nick: '😀'.repeat(20) });
+    assert.equal([...guest.state.players[1].nick].length, 16);
+  });
+
+  test('zły kod, pełny pokój i dołączanie w trakcie gry', async (t) => {
+    const server = await startServer(t);
+    const { clients, code } = await openRoom(server, Array.from({ length: 10 }, (_, i) => `g${i}`));
+    const late = await server.connect();
+    await rejected(late.send('room:join', { code: '0000', nick: 'X' }), 'room_not_found');
+    await rejected(late.send('room:join', { nick: 'X' }), 'room_not_found');
+    await rejected(late.send('room:join', { code, nick: 'X' }), 'room_full');
+    await rejected(clients[0].send('room:create', { nick: 'X' }), 'already_in_room');
+    await clients[9].ok('room:leave');
+    await clients[0].ok('game:start');
+    await rejected(late.send('room:join', { code, nick: 'X' }), 'game_in_progress');
+  });
+
+  test('grę startuje tylko host i potrzeba 2 graczy', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host], code } = await openRoom(server, ['Ala']);
+    await rejected(host.send('game:start'), 'invalid_player_count');
+    await rejected(host.send('game:draw'), 'game_not_started');
+    const guest = await server.connect();
+    await rejected(guest.send('game:start'), 'not_in_room');
+    await guest.ok('room:join', { code, nick: 'Olek' });
+    await rejected(guest.send('game:start'), 'host_only');
+    await host.ok('game:start');
+    await rejected(host.send('game:start'), 'game_in_progress');
+  });
+
+  test('gdy wychodzi host, rolę przejmuje obecny gracz; pusty pokój znika', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, away, guest], code } = await openRoom(server, ['Ala', 'Olek', 'Ewa']);
+    away.disconnect();
+    await guest.untilEvent('player_disconnected');
+    await host.ok('room:leave');
+    await guest.untilEvent('host_changed');
+    assert.equal(guest.state.hostId, guest.seat.playerId);
+    assert.equal(guest.state.players.length, 2);
+
+    const { clients: [alone], code: otherCode } = await openRoom(server, ['Jan']);
+    await alone.ok('room:leave');
+    assert.equal(server.rooms.rooms.has(otherCode), false);
+    assert.equal(server.rooms.rooms.has(code), true);
+  });
+
+  test('błędne dane nie psują serwera', async (t) => {
+    const server = await startServer(t);
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active } = byTurn(opened);
+    for (const payload of [null, 5, 'x', [], { cardId: {} }, { cardId: '1' }]) {
+      await rejected(active.send('game:play', payload), 'card_not_in_hand');
+    }
+    for (const payload of [null, {}, { targetId: null }]) {
+      await rejected(active.send('game:catch', payload), 'nothing_to_catch');
+    }
+    active.socket.emit('game:draw');
+    await active.untilEvent('cards_drawn');
+  });
+});
+
+describe('tury', { concurrency: true }, () => {
+  test('tylko gracz na ruchu może grać, a wszyscy dostają zdarzenia', async (t) => {
+    const server = await startServer(t);
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    const { active, others } = byTurn(opened);
+    await rejected(others[0].send('game:draw'), 'not_your_turn');
+
+    await active.ok('game:draw');
+    await Promise.all(opened.clients.map((client) => client.untilEvent('cards_drawn')));
+    const drawn = (client) => client.events.find(({ type }) => type === 'cards_drawn');
+    assert.equal(drawn(active).cards.length, 1);
+    assert.equal('cards' in drawn(others[0]), false);
+    assert.equal(drawn(others[0]).playerId, active.seat.playerId);
+  });
+
+  test('zgłaszanie i łapanie UNO', async (t) => {
+    const server = await startServer(t);
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    const { active, others } = byTurn(opened);
+    const deck = createDeck();
+    const { game } = opened.room;
+    game.discardPile = [deck[0]];
+    game.currentColor = deck[0].color;
+    game.currentPlayer.hand = [deck[1], deck[2]];
+
+    await active.ok('game:play', { cardId: deck[1].id });
+    await others[1].until(({ state }) => state.game.unoPendingId === active.seat.playerId);
+    await others[1].ok('game:catch', { targetId: active.seat.playerId });
+    await active.untilEvent('uno_caught');
+    assert.equal(active.state.game.hand.length, 3);
+    await rejected(active.send('game:uno'), 'uno_not_available');
+  });
+
+  test('koniec partii i „Jeszcze raz” z tymi samymi graczami', async (t) => {
+    const server = await startServer(t);
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active, others: [other] } = byTurn(opened);
+    const { game } = opened.room;
+    const last = createDeck().find(({ color, value }) => color === game.currentColor && value === '1');
+    game.currentPlayer.hand = [last];
+    await active.ok('game:play', { cardId: last.id });
+    await other.untilEvent('game_over');
+    assert.equal(other.state.phase, 'finished');
+    assert.deepEqual(other.state.game.winnerIds, [active.seat.playerId]);
+
+    const [host, guest] = opened.clients;
+    await rejected(guest.send('game:start'), 'host_only');
+    await host.ok('game:start');
+    await guest.until(({ state }) => state.phase === 'playing');
+    assert.deepEqual(
+      guest.state.game.players.map(({ id, cardCount }) => [id, cardCount]),
+      opened.clients.map(({ seat }) => [seat.playerId, 7]),
+    );
+  });
+
+  test('po partii wyniki zostają, gdy ktoś wyjdzie, a nowa osoba otwiera poczekalnię', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest], code } = await openGame(server, ['Ala', 'Olek']);
+    await guest.ok('room:leave');
+    await host.untilEvent('game_over');
+    assert.equal(host.state.game.endReason, 'players_left');
+    assert.deepEqual(host.state.game.winnerIds, [host.seat.playerId]);
+    assert.equal(host.state.game.players[0].nick, 'Ala');
+    await guest.ok('room:join', { code, nick: 'Olek' });
+    await host.until(({ state }) => state.phase === 'lobby');
+    assert.equal(host.state.game, null);
+  });
+
+  test('wyjście w trakcie gry usuwa gracza, reszta gra dalej', async (t) => {
+    const server = await startServer(t);
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    const { active, others } = byTurn(opened);
+    await active.ok('room:leave');
+    await others[0].untilEvent('player_left');
+    assert.equal(others[0].state.game.players.length, 2);
+    await byTurn(opened).active.ok('game:draw');
+  });
+});
+
+describe('powrót do gry', { concurrency: true }, () => {
+  test('token przywraca miejsce i karty', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest], code } = await openGame(server, ['Ala', 'Olek']);
+    const { hand } = guest.state.game;
+    guest.disconnect();
+    await host.untilEvent('player_disconnected');
+    assert.equal(host.state.players[1].connected, false);
+
+    const back = await server.connect();
+    await rejected(back.send('room:resume', { code, token: 'zly' }), 'seat_not_found');
+    await rejected(back.send('room:resume', { code }), 'seat_not_found');
+    const seat = await back.ok('room:resume', { code, token: guest.seat.token });
+    assert.equal(seat.playerId, guest.seat.playerId);
+    assert.deepEqual(back.state.game.hand, hand);
+    await host.untilEvent('player_reconnected');
+    assert.equal(host.state.players[1].connected, true);
+  });
+
+  test('nowe połączenie zastępuje stare i nikt nie widzi rozłączenia', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest], code } = await openGame(server, ['Ala', 'Olek']);
+    const second = await server.connect();
+    await second.ok('room:resume', { code, token: guest.seat.token });
+    await guest.until((client) => client.replaced);
+    await sleep(50);
+    assert.equal(host.state.players[1].connected, true);
+    assert.equal(host.events.some(({ type }) => type === 'player_disconnected'), false);
+  });
+
+  test('po limicie czasu serwer dobiera i pasuje za rozłączonego', async (t) => {
+    assert.equal(DEFAULT_OPTIONS.turnTimeoutMs, 30_000);
+    const server = await startServer(t, { turnTimeoutMs: 60 });
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    const { active, others: [observer] } = byTurn(opened);
+    // Na wierzchu talii joker: można by go zagrać, więc serwer musi spasować.
+    const { drawPile } = opened.room.game;
+    drawPile.push(...drawPile.splice(drawPile.findIndex(({ color }) => color === null), 1));
+
+    const from = observer.updates.length;
+    active.disconnect();
+    await observer.untilEvent('turn_timed_out');
+    const update = observer.updates.slice(from).find(({ events }) => events[0].type === 'turn_timed_out');
+    assert.deepEqual(update.events.map(({ type }) => type),
+      ['turn_timed_out', 'cards_drawn', 'player_passed', 'turn_changed']);
+    assert.notEqual(observer.state.game.currentPlayerId, active.seat.playerId);
+    assert.equal(opened.room.game.players.find(({ id }) => id === active.seat.playerId).hand.length, 8);
+  });
+
+  test('powrót przed upływem czasu zatrzymuje odliczanie', async (t) => {
+    const server = await startServer(t, { turnTimeoutMs: 300 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active, others: [observer] } = byTurn(opened);
+    active.disconnect();
+    await observer.untilEvent('player_disconnected');
+    const back = await server.connect();
+    await back.ok('room:resume', { code: opened.code, token: active.seat.token });
+    await sleep(450);
+    assert.equal(observer.events.some(({ type }) => type === 'turn_timed_out'), false);
+  });
+
+  test('gdy nie ma nikogo, partia stoi, a potem pokój znika', async (t) => {
+    const server = await startServer(t, { ...FAST, roomTimeoutMs: 400 });
+    const { clients, code, room } = await openGame(server, ['Ala', 'Olek']);
+    const cards = () => room.game.players.map(({ hand }) => hand.length);
+    clients.forEach((client) => client.disconnect());
+    await sleep(200);
+    assert.deepEqual(cards(), [7, 7]);
+    assert.equal(server.rooms.rooms.has(code), true);
+    await sleep(500);
+    assert.equal(server.rooms.rooms.has(code), false);
+  });
+
+  test('w poczekalni rozłączony gracz traci miejsce po limicie czasu', async (t) => {
+    const server = await startServer(t, { seatTimeoutMs: 60 });
+    const { clients: [host, guest] } = await openRoom(server, ['Ala', 'Olek']);
+    host.disconnect();
+    await guest.untilEvent('player_left');
+    assert.equal(guest.state.hostId, guest.seat.playerId);
+    assert.equal(guest.state.players.length, 1);
+  });
+
+  test('w trakcie gry rozłączony gracz zachowuje miejsce', async (t) => {
+    const server = await startServer(t, { seatTimeoutMs: 40 });
+    const { clients: [host, guest] } = await openGame(server, ['Ala', 'Olek']);
+    guest.disconnect();
+    await host.untilEvent('player_disconnected');
+    await sleep(150);
+    assert.equal(host.state.players.length, 2);
+  });
+});
+
+test('pełna partia 3 klientów: zgodne stany, bez wycieku kart i tokenów', async (t) => {
+  const server = await startServer(t);
+  const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+  const { clients, room } = opened;
+
+  for (let moves = 0; room.phase === 'playing'; moves += 1) {
+    assert.ok(moves < 3000, 'partia się nie kończy');
+    const { active } = byTurn(opened);
+    const target = room.game;
+    // Stan u klienta musi dogonić serwer, zanim wybierzemy ruch.
+    await active.until(({ state }) => state.game.currentPlayerId === active.seat.playerId
+      && state.game.hand.length === target.currentPlayer.hand.length);
+    const { playableCardIds: [cardId], canPass } = active.state.game;
+    if (cardId !== undefined) await active.ok('game:play', { cardId, color: 'red', uno: true });
+    else await active.ok(canPass ? 'game:pass' : 'game:draw');
+  }
+
+  await Promise.all(clients.map((client) => client.untilEvent('game_over')));
+  for (const client of clients) {
+    const messages = JSON.stringify(client.updates);
+    for (const { seat } of clients) assert.equal(messages.includes(seat.token), false);
+    for (const { events, state } of client.updates) {
+      for (const event of events) {
+        assert.ok(!event.cards || event.playerId === client.seat.playerId);
+      }
+      assert.ok(state.game?.players.every((player) => !('hand' in player)) ?? true);
+    }
+    const versions = client.updates.map(({ version }) => version);
+    assert.deepEqual(versions, versions.toSorted((a, b) => a - b));
+    assert.deepEqual(client.state.game.winnerIds, clients[0].state.game.winnerIds);
+  }
+});
