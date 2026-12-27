@@ -1,6 +1,6 @@
 # UNO multiplayer
 
-Przeglądarkowa gra UNO dla 2–10 osób, każda na swoim telefonie. Projekt powstaje etapami.
+Przeglądarkowa gra UNO dla 2–10 osób. Każdy gra na swoim telefonie, także w innej sieci. Serwer działa na jednym komputerze, a gracze nie zakładają kont i niczego nie instalują.
 
 ## Uruchomienie
 
@@ -11,13 +11,44 @@ npm install
 npm start
 ```
 
-Gra działa pod adresem http://localhost:3000, a podgląd wszystkich kart pod http://localhost:3000/preview.html. Inny port ustawia zmienna środowiskowa `PORT`.
+Gra działa pod adresem http://localhost:3000. Inny port ustawia zmienna środowiskowa `PORT`. Podgląd wszystkich kart jest pod http://localhost:3000/preview.html.
 
-### Kilku graczy na jednym komputerze
+## Gra ze znajomymi przez internet
+
+Dostęp z zewnątrz daje tunel cloudflared. Nie wymaga konta Cloudflare ani ustawień routera.
+
+1. Zainstaluj cloudflared, w Windows na przykład tak, a potem otwórz nowy terminal:
+
+   ```
+   winget install --id Cloudflare.cloudflared
+   ```
+
+2. Uruchom grę (`npm start`), a w drugim terminalu tunel:
+
+   ```
+   cloudflared tunnel --url http://localhost:3000
+   ```
+
+3. Cloudflared wypisze adres podobny do `https://losowe-slowa.trycloudflare.com`. **Otwórz grę pod tym adresem, także na swoim urządzeniu**, i utwórz pokój. Link utworzony pod `localhost` nie zadziała u innych.
+4. Skopiuj link do pokoju z poczekalni i wyślij go znajomym. Gdy wszyscy dołączą, host rozpoczyna grę.
+
+O czym pamiętać:
+
+- Oba terminale muszą być otwarte, a komputer nie może się uśpić.
+- Po ponownym uruchomieniu tunelu adres jest inny, więc trzeba wysłać nowy link.
+- Każdy, kto zna adres, może otworzyć grę. Po zabawie zatrzymaj tunel i serwer skrótem Ctrl+C.
+
+## Kilku graczy na jednym komputerze
 
 Karty tej samej przeglądarki dzielą jedno miejsce w grze. Żeby grać samemu ze sobą, otwórz grę pod http://localhost:3000, http://127.0.0.1:3000 i w oknie prywatnym. Każde z nich to osobny gracz.
 
-Testy: `npm test`
+## Testy
+
+```
+npm test
+```
+
+Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót do gry oraz pełne partie czterech klientów Socket.IO z rozłączeniami. Wygląd i animacje sprawdza się ręcznie w przeglądarce.
 
 ## Struktura
 
@@ -37,17 +68,6 @@ Testy: `npm test`
 - `public/cards.js` – nazwy plików i polskie etykiety kart
 - `public/cards/` – grafiki kart i rewers
 - `test/` – testy
-
-## Etapy
-
-- [x] 1. Szkielet projektu, grafiki, podgląd kart
-- [x] 2. Zasady gry (`game.js`) z testami
-- [x] 3. Serwer: pokoje, tury, powrót do gry
-- [x] 4. Prosty interfejs
-- [x] 5. Dopracowany wygląd
-- [x] 6. Animacje podstawowe
-- [x] 7. Efekty specjalne
-- [ ] 8. Test całości
 
 ## Decyzje
 
