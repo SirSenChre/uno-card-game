@@ -5,9 +5,11 @@ import {
   allCardFaces, cardImage, cardLabel,
 } from './cards.js';
 import { Animations } from './animations.js';
-import { connect, linkedCode, roomLink, savedNick } from './connection.js';
+import { connect, linkedCode, roomLink, savedNick, savedTurnSignal } from './connection.js';
 import { cardCount, describeEvent, describeResult, nickOf, secondsLeft } from './messages.js';
+import { TurnSignal, shouldSignal } from './turn-signal.js';
 import { UpdateQueue } from './update-queue.js';
+import { WakeLock } from './wake-lock.js';
 
 const LOG_LIMIT = 50;
 const FEED_LINES = 2;
@@ -44,6 +46,9 @@ let preloadedImages = null;
 let isQuestionValid = null;
 
 const animations = new Animations($('animation-layer'));
+const wakeLock = new WakeLock(navigator, document);
+const turnSignal = new TurnSignal(window);
+let turnSignalOn = savedTurnSignal.get();
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const queue = new UpdateQueue({
@@ -94,6 +99,7 @@ const connection = connect({
 // --- Pomocnicze ---------------------------------------------------------
 
 function showUpdates(updates) {
+  if (turnSignalOn && shouldSignal(state, updates.map((update) => update.state))) turnSignal.play();
   for (const update of updates) {
     state = update.state;
     turnEndsAt = state.turnRemainingMs === null ? null : update.receivedAt + state.turnRemainingMs;
@@ -245,6 +251,7 @@ function render() {
     : 'Brak połączenia. Łączę ponownie…';
   if (screen === 'lobby') renderLobby();
   if (screen === 'game') renderGame();
+  wakeLock.update(screen === 'game' && state.phase === 'playing');
   renderPlayersDialog(screen);
   closeStaleDialogs(screen);
 }
@@ -288,6 +295,11 @@ function renderRoomPlayers(container) {
 function renderPlayersDialog(screen) {
   $('show-players').hidden = screen !== 'game' || !isHost();
   if ($('players-dialog').open && !$('show-players').hidden) renderRoomPlayers($('players-list'));
+}
+
+function renderTurnSignal() {
+  $('turn-signal').setAttribute('aria-pressed', String(turnSignalOn));
+  $('turn-signal').title = `Sygnał tury: ${turnSignalOn ? 'włączony' : 'wyłączony'}`;
 }
 
 function renderLobby() {
@@ -599,6 +611,12 @@ $('show-players').addEventListener('click', () => {
   render();
 });
 $('players-close').addEventListener('click', () => $('players-dialog').close());
+$('turn-signal').addEventListener('click', () => {
+  turnSignalOn = !turnSignalOn;
+  savedTurnSignal.set(turnSignalOn);
+  renderTurnSignal();
+  showToast(turnSignalOn ? 'Sygnał tury włączony.' : 'Sygnał tury wyłączony.');
+});
 $('start').addEventListener('click', startGame);
 $('again').addEventListener('click', startGame);
 $('draw').addEventListener('click', () => attemptMove(() => connection.request('game:draw')));
@@ -639,8 +657,13 @@ for (const color of COLORS) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) queue.flush();
 });
+for (const type of ['click', 'touchend', 'keydown']) {
+  // Przy każdym dotknięciu, bo dźwięk bywa potem znowu wstrzymywany.
+  document.addEventListener(type, () => turnSignal.unlock(), { capture: true, passive: true });
+}
 setInterval(renderTimer, TIMER_REFRESH_MS);
 new ResizeObserver(layoutHand).observe($('hand-area'));
+renderTurnSignal();
 $('nick').value = savedNick.get();
 $('code').value = linkedCode();
 render();

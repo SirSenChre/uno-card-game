@@ -6,6 +6,7 @@ import { SeatAttempt } from './seat-attempt.js';
 
 const SESSION_KEY = 'uno-session';
 const NICK_KEY = 'uno-nick';
+const TURN_SIGNAL_KEY = 'uno-turn-signal';
 const REPLY_TIMEOUT_MS = 8000;
 const NO_ANSWER_CODES = ['no_reply', 'offline'];
 const LOST_SEAT_CODES = ['room_not_found', 'seat_not_found'];
@@ -28,6 +29,12 @@ const storage = {
 export const savedNick = {
   get: () => storage.get(NICK_KEY) ?? '',
   set: (nick) => storage.set(NICK_KEY, nick),
+};
+
+/** Czy „Sygnał tury” jest włączony na tym urządzeniu. Domyślnie tak. */
+export const savedTurnSignal = {
+  get: () => storage.get(TURN_SIGNAL_KEY) !== 'off',
+  set: (enabled) => storage.set(TURN_SIGNAL_KEY, enabled ? 'on' : 'off'),
 };
 
 function loadSession() {

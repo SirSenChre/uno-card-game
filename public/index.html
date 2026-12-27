@@ -70,6 +70,14 @@
     <header class="top-bar">
       <button type="button" class="leave quiet">Wyjdź</button>
       <span>Pokój <strong id="game-code"></strong></span>
+      <button type="button" id="turn-signal" class="quiet icon-button" aria-label="Sygnał tury" aria-pressed="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 9a6 6 0 0 1 12 0c0 6 2 7 2 7H4s2-1 2-7"/>
+          <path d="M10 20a2 2 0 0 0 4 0"/>
+          <path class="icon-off" d="M4 3 L20 21"/>
+        </svg>
+      </button>
       <button type="button" id="show-players" class="quiet" hidden>Gracze</button>
       <button type="button" id="show-log" class="quiet">Przebieg</button>
     </header>

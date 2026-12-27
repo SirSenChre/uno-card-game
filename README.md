@@ -61,6 +61,8 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 - `public/connection.js` – połączenie z serwerem i powrót do gry
 - `public/seat-attempt.js` – ponawianie wejścia do pokoju po zgubionej odpowiedzi
 - `public/retry.js` – ponawianie po odmowie z powodu limitu
+- `public/turn-signal.js` – wibracja i dźwięk na początku tury
+- `public/wake-lock.js` – ekran nie gaśnie w trakcie partii
 - `public/update-queue.js` – kolejka aktualizacji i pomijanie animacji
 - `public/animations.js` – kolejność animacji dla zdarzeń z serwera
 - `public/stage.js` – uruchamianie i przerywanie animacji
@@ -156,6 +158,8 @@ Osobne komunikaty dla jednej osoby: `session_replaced` oznacza, że miejsce prze
 - **Odliczanie:** czas tury widać obok informacji, czyja kolej, a ostatnie 10 s jest na czerwono. Klient liczy go od odebrania stanu, nie od jego pokazania po animacji. Czytnik ekranu może odczytać czas, ale nie ogłasza każdej sekundy.
 - **Usuwanie gracza:** host widzi przycisk „Usuń” w poczekalni, w oknie „Gracze” podczas partii i w wynikach. Każde usunięcie wymaga potwierdzenia.
 - **Nieobecni przy starcie:** „Rozpocznij grę” i „Jeszcze raz” podają nicki rozłączonych i pytają, czy ich pominąć, czy grać ze wszystkimi.
+- **Sygnał tury:** krótka wibracja i cichy dźwięk, raz na początku swojej tury. Po odświeżeniu strony go nie ma. Dzwonek u góry włącza go i wyłącza, a wybór jest zapamiętany na urządzeniu. iPhone nie obsługuje wibracji w przeglądarce, a dźwięk działa dopiero po dotknięciu ekranu.
+- **Wygaszanie ekranu:** w trakcie partii ekran nie gaśnie. Wymaga to HTTPS (tunel) lub localhost i Safari od wersji 16.4. Gdzie indziej ekran gaśnie jak zwykle.
 - **UNO:** przycisk można wcisnąć przed zagraniem przedostatniej karty (zostaje podświetlony) albo tuż po nim.
 - **Złapanie:** przycisk z nickiem pojawia się tylko wtedy, gdy jest kogo złapać.
 - **Ręka:** karty są posortowane według koloru i wartości. W swojej turze te, które można zagrać, są uniesione i mają żółtą ramkę, a reszta jest przyciemniona. Karty nachodzą na siebie, a gdy jest ich dużo, układają się w kilku rzędach, bez przewijania w bok.
