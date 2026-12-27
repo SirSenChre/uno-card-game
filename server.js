@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -7,6 +8,7 @@ import { GameError } from './game.js';
 import {
   ActiveCounter, DEFAULT_LIMITS, RequestBucket, WindowCounter, clientAddress, tooManyRequests,
 } from './limits.js';
+import { withLinkPreview } from './link-preview.js';
 import { RoomManager } from './rooms.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
@@ -18,7 +20,12 @@ export function createGameServer(options = {}) {
   app.disable('x-powered-by');
   // Grafiki się nie zmieniają, a animacje często pokazują te same karty.
   app.use('/cards', express.static(join(PUBLIC_DIR, 'cards'), { maxAge: '1d' }));
-  app.use(express.static(PUBLIC_DIR));
+  const page = readFileSync(join(PUBLIC_DIR, 'index.html'), 'utf8');
+  app.get(['/', '/index.html'], (request, response) => {
+    response.set('Cache-Control', 'no-cache');
+    response.type('html').send(withLinkPreview(page, request, request.query.pokoj));
+  });
+  app.use(express.static(PUBLIC_DIR, { index: false }));
 
   const httpServer = createServer(app);
   const io = new Server(httpServer, {

@@ -56,6 +56,7 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 - `rooms.js` – pokoje, tokeny, host i limity czasu
 - `nicks.js` – czyszczenie i porównywanie nicków
 - `limits.js` – limity żądań, prób i połączeń
+- `link-preview.js` – adresy w podglądzie linku
 - `game.js` – zasady gry, bez sieci
 - `public/` – pliki dla przeglądarki
 - `public/index.html`, `public/app.js` – ekrany gry
@@ -72,6 +73,7 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 - `public/board.js` – miejsca na stole używane przez animacje
 - `public/messages.js` – polskie opisy zdarzeń
 - `public/cards.js` – nazwy plików i polskie etykiety kart
+- `public/og-image.png` – obrazek w podglądzie linku
 - `public/cards/` – grafiki kart i rewers
 - `test/` – testy
 
@@ -157,6 +159,7 @@ Osobne komunikaty dla jednej osoby: `session_replaced` oznacza, że miejsce prze
 ### Interfejs
 
 - **Link do pokoju:** ma postać `/?pokoj=KOD`. Link do innego pokoju jest ważniejszy niż zapisane miejsce.
+- **Podgląd linku:** komunikatory pokazują tytuł, opis i obrazek. Wymagają one pełnego adresu obrazka, więc serwer wstawia go z bieżącego żądania. Podgląd wygląda tak samo dla każdego kodu i nie zdradza, czy pokój istnieje.
 - **Odliczanie:** czas tury widać obok informacji, czyja kolej, a ostatnie 10 s jest na czerwono. Klient liczy go od odebrania stanu, nie od jego pokazania po animacji. Czytnik ekranu może odczytać czas, ale nie ogłasza każdej sekundy.
 - **Usuwanie gracza:** host widzi przycisk „Usuń” w poczekalni, w oknie „Gracze” podczas partii i w wynikach. Każde usunięcie wymaga potwierdzenia.
 - **Nieobecni przy starcie:** „Rozpocznij grę” i „Jeszcze raz” podają nicki rozłączonych i pytają, czy ich pominąć, czy grać ze wszystkimi.
