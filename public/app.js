@@ -420,7 +420,7 @@ function renderUno(canAct) {
 function renderHand(canAct, myTurn) {
   const { hand, playableCardIds, drawnCardId } = state.game;
   const colorRank = ({ color }) => (color ? COLORS.indexOf(color) : COLORS.length);
-  const sorted = hand.toSorted((a, b) =>
+  const sorted = [...hand].sort((a, b) =>
     colorRank(a) - colorRank(b)
     || VALUE_ORDER.indexOf(a.value) - VALUE_ORDER.indexOf(b.value)
     || a.id - b.id);
@@ -468,7 +468,7 @@ function renderResult(finished) {
   const enough = state.players.length >= 2;
   $('result-title').textContent = title;
   $('result-reason').textContent = reason;
-  const standings = state.game.players.toSorted((a, b) => a.cardCount - b.cardCount);
+  const standings = [...state.game.players].sort((a, b) => a.cardCount - b.cardCount);
   syncChildren($('standings'), standings, playerListItem, (item, { id, nick, cardCount: count }) => {
     updatePlayerItem(item, { id, nick: id === state.playerId ? `${nick} (ty)` : nick }, cardCount(count));
     item.classList.toggle('standings-winner', state.game.winnerIds.includes(id));
