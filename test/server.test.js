@@ -26,7 +26,7 @@ test('serwer udostępnia strony HTML', async () => {
 });
 
 test('serwer wysyła grafiki z poprawnym typem', async () => {
-  const types = { jpg: 'image/jpeg', png: 'image/png', svg: 'image/svg+xml' };
+  const types = { webp: 'image/webp', svg: 'image/svg+xml' };
 
   await Promise.all([...allCardFaces().map(cardImage), CARD_BACK_IMAGE].map(async (path) => {
     const response = await fetch(baseUrl + path);

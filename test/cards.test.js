@@ -18,13 +18,19 @@ test('każda karta ma dokładnie jeden plik i nie ma plików zbędnych', async (
   assert.deepEqual(actual.sort(), expected.sort());
 });
 
-test('rozszerzenie pliku zgadza się z faktycznym typem', async () => {
-  const signatures = { jpg: 'ffd8ff', png: '89504e470d0a1a0a' };
+test('grafiki kart to naprawdę WebP, a zera mają przezroczystość', async () => {
+  const ALPHA_FLAG = 0x10;
 
-  for (const path of allCardFaces().map(cardImage)) {
+  for (const card of allCardFaces()) {
+    const path = cardImage(card);
     const bytes = await readFile(new URL(`../public${path}`, import.meta.url));
-    const signature = signatures[path.split('.').pop()];
-    assert.ok(bytes.toString('hex', 0, 8).startsWith(signature), path);
+    assert.equal(bytes.toString('latin1', 0, 4), 'RIFF', path);
+    assert.equal(bytes.toString('latin1', 8, 12), 'WEBP', path);
+    if (card.value === '0') {
+      // Rozszerzony nagłówek VP8X: bajt 20 to flagi pliku.
+      assert.equal(bytes.toString('latin1', 12, 16), 'VP8X', path);
+      assert.ok(bytes[20] & ALPHA_FLAG, path);
+    }
   }
 });
 

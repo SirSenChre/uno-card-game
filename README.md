@@ -76,8 +76,8 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 
 ## Decyzje
 
-- **Typy grafik:** wszystkie cztery zera (nie tylko czerwone) były w paczce plikami PNG z rozszerzeniem `.jpg`, dlatego mają teraz rozszerzenie `.png`. Pozostałe 50 kart to JPEG. Obrazów nie konwertowano, zmieniły się tylko nazwy.
-- **Nazwy plików:** `kolor_wartość`, np. `red_reverse.jpg`, `blue_draw_2.jpg`, oraz `wild.jpg` i `wild_draw_4.jpg`.
+- **Typy grafik:** wszystkie karty to WebP o jakości 80, w oryginalnych wymiarach. Razem zajmują ok. 0,45 MB zamiast 3,1 MB, co widać przy wolnym łączu. W paczce źródłowej zera były plikami PNG, a reszta JPEG. Przezroczystość zer została zachowana.
+- **Nazwy plików:** `kolor_wartość`, np. `red_reverse.webp`, `blue_draw_2.webp`, oraz `wild.webp` i `wild_draw_4.webp`.
 - **Marginesy:** grafiki mają nierówne białe marginesy, a zera przezroczyste tło. Wyrównuje to kadrowanie w CSS (klasa `.card`).
 - **Rewers:** własny plik SVG o tych samych proporcjach co karty.
 - **Moduły:** projekt używa modułów ES, więc serwer, testy i przeglądarka mogą korzystać z tych samych plików.

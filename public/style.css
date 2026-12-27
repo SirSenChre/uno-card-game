@@ -33,7 +33,7 @@ a {
 /*
  * Grafiki mają różnej szerokości białe marginesy. Kadrujemy je tak, żeby
  * z każdej strony została równa, biała ramka. Białe tło jest potrzebne,
- * bo zera (PNG) są przezroczyste.
+ * bo zera są przezroczyste.
  */
 .card {
   position: relative;

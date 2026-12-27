@@ -36,10 +36,7 @@ export function allCardFaces() {
 }
 
 export function cardImage({ color, value }) {
-  if (WILD_VALUES.includes(value)) return `/cards/${value}.jpg`;
-  // Zera w paczce źródłowej są plikami PNG, pozostałe karty to JPEG.
-  const extension = value === '0' ? 'png' : 'jpg';
-  return `/cards/${color}_${value}.${extension}`;
+  return WILD_VALUES.includes(value) ? `/cards/${value}.webp` : `/cards/${color}_${value}.webp`;
 }
 
 export function cardLabel({ color, value }) {
