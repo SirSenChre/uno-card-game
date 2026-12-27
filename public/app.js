@@ -4,8 +4,8 @@ import {
   CARD_BACK_IMAGE, COLORS, COLOR_LABELS, COLOR_VALUES, WILD_VALUES,
   allCardFaces, cardImage, cardLabel,
 } from './cards.js';
+import { Animations } from './animations.js';
 import { connect, linkedCode, roomLink, savedNick } from './connection.js';
-import { Flights } from './flights.js';
 import { cardCount, describeEvent, describeResult, nickOf } from './messages.js';
 import { UpdateQueue } from './update-queue.js';
 
@@ -34,18 +34,18 @@ let wildCardId = null;
 let toastTimer;
 let preloadedImages = null;
 
-const flights = new Flights($('flight-layer'));
+const animations = new Animations($('animation-layer'));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const queue = new UpdateQueue({
   canAnimate: () => !document.hidden && !reducedMotion.matches,
   async animate(update) {
-    const before = Flights.snapshot(state);
+    const before = Animations.snapshot(state);
     showUpdates([update]);
-    await flights.play(update.events, update.state, before);
+    await animations.play(update.events, update.state, before);
   },
   show: showUpdates,
-  stop: () => flights.stop(),
+  stop: () => animations.stop(),
 });
 
 const connection = connect({
@@ -117,7 +117,7 @@ async function attemptMove(action) {
   if (busy) return;
   busy = true;
   // Gracz nie czeka na koniec animacji, żeby zobaczyć skutek swojego ruchu.
-  flights.stop();
+  animations.stop();
   render();
   await attempt(action);
   busy = false;
