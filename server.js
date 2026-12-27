@@ -93,7 +93,7 @@ function handleSocket(socket, rooms) {
 
   function onMove(name, move) {
     onSession(name, ({ room, player }, payload) => {
-      room.play((game) => move(game, player.id, payload));
+      room.play(player, (game) => move(game, player.id, payload));
     });
   }
 

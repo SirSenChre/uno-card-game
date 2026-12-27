@@ -314,7 +314,7 @@ describe('nowa partia bez nieobecnych', { concurrency: true }, () => {
     guest.disconnect();
     await host.untilEvent('player_disconnected');
     room.game.currentPlayer.hand = [createDeck().find(({ value }) => value === 'wild')];
-    room.play((game) => game.playCard(game.currentPlayer.id, game.currentPlayer.hand[0].id, { color: 'red' }));
+    room.play(room.players[0], (game) => game.playCard(game.currentPlayer.id, game.currentPlayer.hand[0].id, { color: 'red' }));
     await host.ok('game:start', { skipIds: [guest.seat.playerId] });
     await third.until(({ state }) => state.phase === 'playing');
     assert.deepEqual(nicks(third.state.game.players), ['Ala', 'Ewa']);
@@ -592,6 +592,158 @@ describe('limit czasu tury', { concurrency: true }, () => {
     const { turnRemainingMs } = back.state;
     assert.ok(turnRemainingMs > 100 && turnRemainingMs <= 360, String(turnRemainingMs));
     await back.untilEvent('turn_timed_out');
+  });
+});
+
+describe('bezczynny host', { concurrency: true }, () => {
+  const hostChanges = (client) => client.events.filter(({ type }) => type === 'host_changed');
+  /** Zaczyna turę wybranego gracza i czeka, aż zobaczą ją wszyscy klienci. */
+  async function setTurn({ room, clients }, index) {
+    room.play(room.players[index], (game) => {
+      game.turnIndex = index;
+      return [{ type: 'turn_changed', playerId: game.currentPlayer.id }];
+    });
+    const { id } = room.players[index];
+    await Promise.all(clients.filter(({ socket }) => socket.connected)
+      .map((client) => client.until(({ state }) => state.game.currentPlayerId === id)));
+  }
+  /** Ruch klienta, który kończy jego turę. */
+  async function endTurn(client) {
+    await client.until(({ state, seat }) => state.game.currentPlayerId === seat.playerId);
+    await client.ok('game:draw');
+    if (client.state.game.canPass) await client.ok('game:pass');
+  }
+  /** Kończy partię: gracz na ruchu zagrywa ostatnią kartę. */
+  async function finishGame(opened) {
+    const { active } = byTurn(opened);
+    const card = createDeck().find(({ value }) => value === 'wild');
+    opened.room.game.currentPlayer.hand = [card];
+    await active.ok('game:play', { cardId: card.id, color: 'red' });
+    await Promise.all(opened.clients.filter(({ socket }) => socket.connected)
+      .map((client) => client.until(({ state }) => state.phase === 'finished')));
+  }
+
+  test('domyślne limity', () => {
+    assert.equal(DEFAULT_OPTIONS.idleTurnsForHostChange, 2);
+    assert.equal(DEFAULT_OPTIONS.hostIdleTimeoutMs, 120_000);
+  });
+
+  test('po dwóch turach z rzędu bez ruchu rola przechodzi, a stary host gra dalej', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 250 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const [host, guest] = opened.clients;
+    await setTurn(opened, 0);
+    await endTurn(guest);
+    assert.deepEqual(hostChanges(guest), []);
+    await guest.untilEvent('host_changed');
+    assert.deepEqual(hostChanges(guest), [{ type: 'host_changed', playerId: guest.seat.playerId }]);
+    assert.deepEqual(guest.updates.at(-1).events.filter(({ type }) => type === 'turn_timed_out')
+      .map(({ playerId }) => playerId), [host.seat.playerId]);
+    assert.equal(guest.state.hostId, guest.seat.playerId);
+    assert.equal(guest.state.players.length, 2);
+    await endTurn(guest);
+    await endTurn(host);
+    await rejected(host.send('room:kick', { targetId: guest.seat.playerId }), 'host_only');
+  });
+
+  test('własny ruch hosta zeruje licznik', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 250 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const [host, guest] = opened.clients;
+    await setTurn(opened, 0);
+    await endTurn(guest); // Pierwsza przepuszczona tura hosta.
+    await endTurn(host);
+    await endTurn(guest);
+    await endTurn(guest); // Znowu pierwsza.
+    assert.equal(guest.events.filter(({ type }) => type === 'turn_timed_out').length, 2);
+    assert.deepEqual(hostChanges(guest), []);
+  });
+
+  test('rozłączenie też się liczy, a wybierany jest obecny gracz, który nie traci tur', async (t) => {
+    const server = await startServer(t, { turnTimeoutMs: 40, turnLimitMs: 5000 });
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa', 'Jan']);
+    const [host, away, idle, active] = opened.clients;
+    away.disconnect();
+    host.disconnect();
+    await active.until(({ state }) => state.players.filter(({ connected }) => !connected).length === 2);
+    opened.room.players[2].idleCount = 1;
+    opened.room.players[0].idleCount = 1;
+    await setTurn(opened, 3);
+    await endTurn(active);
+    await active.untilEvent('host_changed');
+    assert.equal(active.state.hostId, active.seat.playerId);
+    assert.equal(idle.seat.playerId === active.state.hostId, false);
+  });
+
+  test('gdy nie ma nikogo lepszego, host zostaje', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 40, turnTimeoutMs: 40 });
+    const alone = await openGame(server, ['Ala', 'Olek']);
+    alone.clients[1].disconnect();
+    const allIdle = await openGame(server, ['Ewa', 'Jan']);
+    await setTurn(allIdle, 1);
+    const timeouts = ({ events }) => events.filter(({ type }) => type === 'turn_timed_out').length;
+    await alone.clients[0].until((client) => timeouts(client) >= 8);
+    assert.deepEqual(hostChanges(alone.clients[0]), []);
+    await allIdle.clients[0].until((client) => timeouts(client) >= 8);
+    assert.ok(hostChanges(allIdle.clients[0]).length <= 1, 'rola nie skacze między bezczynnymi');
+  });
+
+  test('po partii bezczynny host traci rolę i kolejną partię zaczyna ktoś inny', async (t) => {
+    const server = await startServer(t, { hostIdleTimeoutMs: 150 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const [host, guest] = opened.clients;
+    await sleep(200);
+    assert.deepEqual(hostChanges(guest), [], 'w trakcie partii ten limit nie działa');
+    await finishGame(opened);
+    await guest.untilEvent('host_changed');
+    assert.equal(guest.state.hostId, guest.seat.playerId);
+    assert.equal(guest.state.phase, 'finished');
+    await rejected(host.send('game:start'), 'host_only');
+    await guest.ok('game:start');
+    await host.until(({ state }) => state.phase === 'playing');
+  });
+
+  test('po partii działanie hosta daje mu pełny czas od nowa', async (t) => {
+    const server = await startServer(t, { hostIdleTimeoutMs: 400 });
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    const [host, guest, third] = opened.clients;
+    await finishGame(opened);
+    await sleep(250);
+    await host.ok('room:kick', { targetId: third.seat.playerId });
+    await sleep(250);
+    assert.deepEqual(hostChanges(guest), []);
+    await guest.untilEvent('host_changed');
+  });
+
+  test('w pierwszej poczekalni host może czekać, w poczekalni po partii już nie', async (t) => {
+    const server = await startServer(t, { hostIdleTimeoutMs: 100 });
+    const opened = await openRoom(server, ['Ala', 'Olek']);
+    const [host, guest] = opened.clients;
+    await sleep(250);
+    assert.deepEqual(hostChanges(guest), []);
+
+    await host.ok('game:start');
+    await guest.until(({ state }) => state.phase === 'playing');
+    await finishGame(opened);
+    const third = await server.connect();
+    await third.ok('room:join', { code: opened.code, nick: 'Ewa' });
+    assert.equal(third.state.phase, 'lobby');
+    await guest.untilEvent('host_changed');
+  });
+
+  test('po partii bez innych obecnych host zostaje, a rola przechodzi po czyimś powrocie', async (t) => {
+    const server = await startServer(t, { hostIdleTimeoutMs: 80 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const [host, guest] = opened.clients;
+    await finishGame(opened);
+    guest.disconnect();
+    await host.untilEvent('player_disconnected');
+    await sleep(200);
+    assert.deepEqual(hostChanges(host), []);
+    const back = await server.connect();
+    await back.ok('room:resume', { code: opened.code, token: guest.seat.token });
+    await back.untilEvent('host_changed');
+    assert.equal(back.state.hostId, guest.seat.playerId);
   });
 });
 

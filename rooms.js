@@ -23,6 +23,10 @@ export const DEFAULT_OPTIONS = {
   seatTimeoutMs: 2 * 60_000,
   // Po tym czasie znika pokój, w którym nikt nie jest połączony.
   roomTimeoutMs: 30 * 60_000,
+  // Po tylu przepuszczonych turach z rzędu host traci rolę.
+  idleTurnsForHostChange: 2,
+  // Tyle ma host po partii, żeby cokolwiek zrobić, zanim rola przejdzie dalej.
+  hostIdleTimeoutMs: 2 * 60_000,
   maxRooms: 1000,
 };
 
@@ -207,6 +211,9 @@ class Room {
   #onSeatFreed;
   #turnClock;
   #roomCountdown;
+  #hostCountdown;
+  // W pierwszej poczekalni host może spokojnie czekać na znajomych.
+  #hasPlayed = false;
   #version = 0;
 
   constructor(code, options, { onEmpty, onSeatFreed }) {
@@ -219,6 +226,7 @@ class Room {
     this.#onSeatFreed = onSeatFreed;
     this.#turnClock = new TurnClock(options.turnLimitMs, () => this.#endTurnByTimeout());
     this.#roomCountdown = new Countdown(options.roomTimeoutMs, () => this.close());
+    this.#hostCountdown = new Countdown(options.hostIdleTimeoutMs, () => this.#endHostIdleTime());
   }
 
   get phase() {
@@ -244,6 +252,9 @@ class Room {
       connection,
       // Kolejne tury pominięte z powodu rozłączenia.
       missedTurns: 0,
+      // Ile razy z rzędu nie zrobił nic, choć na niego czekano: tury zakończone
+      // przez limit i bezczynność hosta po partii. Własny ruch to zeruje.
+      idleCount: 0,
     };
     player.seatCountdown = new Countdown(this.#options.seatTimeoutMs, () => this.leave(player));
     this.players.push(player);
@@ -286,6 +297,7 @@ class Room {
     if (player.id !== this.hostId) {
       throw new GameError('host_only', 'Gracza może usunąć tylko host.');
     }
+    this.#noteHostActivity(player);
     if (targetId === player.id) {
       throw new GameError('cannot_kick_self', 'Nie możesz usunąć siebie. Możesz wyjść z pokoju.');
     }
@@ -309,10 +321,50 @@ class Room {
     if (this.phase === 'playing') events.push(...this.game.removePlayer(player.id));
     if (this.hostId === player.id) {
       // Najlepiej ktoś obecny, bo nieobecny host nie zacząłby gry.
-      this.hostId = (this.players.find(({ connection }) => connection) ?? this.players[0]).id;
-      events.push({ type: 'host_changed', playerId: this.hostId });
+      events.push(this.#setHost(this.#hostCandidate() ?? this.players[0]));
     }
     this.#commit(events);
+  }
+
+  #setHost(player) {
+    this.hostId = player.id;
+    // Nowy host dostaje pełny czas.
+    this.#hostCountdown.cancel();
+    return { type: 'host_changed', playerId: player.id };
+  }
+
+  /** Obecna osoba inna niż host, która najrzadziej przepuszcza swoje tury. */
+  #hostCandidate() {
+    return this.players
+      .filter(({ id, connection }) => connection && id !== this.hostId)
+      .sort((a, b) => a.idleCount - b.idleCount)[0];
+  }
+
+  #noteHostActivity(host) {
+    host.idleCount = 0;
+    this.#hostCountdown.cancel();
+    this.#updateCountdowns();
+  }
+
+  /** Po partii host nic nie zrobił, więc mógłby na stałe zablokować następną. */
+  #endHostIdleTime() {
+    const host = this.players.find(({ id }) => id === this.hostId);
+    // Dzięki temu rola krąży, aż trafi na kogoś aktywnego.
+    host.idleCount += 1;
+    const next = this.#hostCandidate();
+    if (next) this.#commit([this.#setHost(next)]);
+    else this.#updateCountdowns();
+  }
+
+  /** Zdarzenia zmiany hosta, który przepuszcza swoje tury, albo pusta lista. */
+  #replaceIdleHost(player) {
+    if (player.id !== this.hostId) return [];
+    if (player.idleCount < this.#options.idleTurnsForHostChange) return [];
+    const next = this.#hostCandidate();
+    if (!next) return [];
+    // Gdy wszyscy obecni są tak samo bezczynni, rola nie skacze między nimi co turę.
+    if (player.connection && next.idleCount >= player.idleCount) return [];
+    return [this.#setHost(next)];
   }
 
   /**
@@ -324,6 +376,7 @@ class Room {
     if (player.id !== this.hostId) {
       throw new GameError('host_only', 'Grę może rozpocząć tylko host.');
     }
+    this.#noteHostActivity(player);
     if (this.phase === 'playing') {
       throw new GameError('game_in_progress', 'Gra już trwa.');
     }
@@ -340,6 +393,8 @@ class Room {
     skipped.forEach((other) => this.#freeSeat(other));
     this.players = playing;
     this.game = game;
+    this.#hasPlayed = true;
+    playing.forEach((other) => { other.idleCount = 0; });
     this.nicks = new Map(playing.map(({ id, nick }) => [id, nick]));
     this.#commit([
       ...skipped.map(({ id, nick }) => ({ type: 'player_skipped', playerId: id, nick })),
@@ -347,15 +402,18 @@ class Room {
     ]);
   }
 
-  /** action(game) wykonuje ruch i zwraca zdarzenia. */
-  play(action) {
+  /** action(game) wykonuje ruch gracza i zwraca zdarzenia albo rzuca GameError. */
+  play(player, action) {
     if (!this.game) throw new GameError('game_not_started', 'Gra jeszcze się nie zaczęła.');
-    this.#commit(action(this.game));
+    const events = action(this.game);
+    player.idleCount = 0;
+    this.#commit(events);
   }
 
   close() {
     this.#turnClock.stop();
     this.#roomCountdown.cancel();
+    this.#hostCountdown.cancel();
     this.players.forEach((player) => this.#freeSeat(player));
     this.#onEmpty();
   }
@@ -372,9 +430,11 @@ class Room {
     const player = this.#currentPlayer();
     const reason = player.connection ? 'idle' : 'disconnected';
     if (reason === 'disconnected') player.missedTurns += 1;
+    player.idleCount += 1;
     const events = [{ type: 'turn_timed_out', playerId: id, reason }];
     if (game.drawnCardId === null) events.push(...game.drawCard(id));
     if (game.drawnCardId !== null) events.push(...game.pass(id));
+    events.push(...this.#replaceIdleHost(player));
     this.#commit(events);
   }
 
@@ -411,6 +471,7 @@ class Room {
     this.#turnClock.update(playing && anyoneHere,
       playing ? this.#absentLimitMs(this.#currentPlayer()) : null);
     this.#roomCountdown.update(!anyoneHere);
+    this.#hostCountdown.update(!playing && anyoneHere && this.#hasPlayed);
     for (const player of this.players) {
       player.seatCountdown.update(!playing && anyoneHere && !player.connection);
     }

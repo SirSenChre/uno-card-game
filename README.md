@@ -109,6 +109,8 @@ Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: 
 - **Nowa partia bez nieobecnych:** host jest pytany, czy pominąć rozłączone osoby. Pominięte tracą miejsce w pokoju. Serwer pomija tylko osoby, o które host został zapytany i które nadal są rozłączone. Muszą zostać co najmniej 2 osoby.
 - **Zgubiona odpowiedź:** gdy połączenie zerwie się podczas tworzenia pokoju lub dołączania, klient ponawia tę samą próbę i dostaje to samo miejsce. Działa to do odświeżenia strony. Identyfikator próby daje dostęp do miejsca tak jak token, więc nie trafia do innych graczy ani do logów.
 - **Host:** rola przechodzi dalej, gdy host wyjdzie albo straci miejsce, w pierwszej kolejności na kogoś obecnego. Samo rozłączenie jej nie odbiera.
+- **Bezczynny host:** traci rolę po 2 turach z rzędu zakończonych przez limit, a po partii po 2 minutach bez rozpoczęcia gry lub usunięcia kogoś. Zostaje w pokoju jako zwykły gracz. W pierwszej poczekalni, przed jakąkolwiek partią, może czekać dowolnie długo.
+- **Nowy host:** to zawsze ktoś obecny, w pierwszej kolejności osoba, która nie przepuszcza swoich tur. Gdy takiej nie ma, host zostaje. Jeśli wszyscy obecni są tak samo bezczynni, rola nie przechodzi, żeby nie skakała co turę.
 - **Dołączanie:** tylko poza trwającą partią. Nowa osoba po zakończonej partii przenosi wszystkich do poczekalni.
 - **Jedno połączenie na miejsce:** otwarcie gry z tym samym tokenem w drugim miejscu rozłącza pierwsze.
 - **Restart serwera:** usuwa wszystkie pokoje, bo stan jest tylko w pamięci.
