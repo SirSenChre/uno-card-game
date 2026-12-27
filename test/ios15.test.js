@@ -13,3 +13,12 @@ test('kod dla przeglądarki nie używa metod tablic, których nie ma w iOS 15', 
     assert.doesNotMatch(await readFile(new URL(name, PUBLIC_DIR), 'utf8'), MISSING, name);
   }
 });
+
+test('jednostki cqh i cqw są tylko w @supports, bo iOS 15 ich nie zna', async () => {
+  for (const name of (await readdir(PUBLIC_DIR)).filter((file) => file.endsWith('.css'))) {
+    const css = await readFile(new URL(name, PUBLIC_DIR), 'utf8');
+    // Bloki @supports z jednym poziomem reguł w środku.
+    const withoutSupports = css.replace(/@supports[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+    assert.doesNotMatch(withoutSupports, /\d(cqh|cqw)\b/, name);
+  }
+});

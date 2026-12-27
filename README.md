@@ -150,6 +150,7 @@ Osobne komunikaty dla jednej osoby: `session_replaced` oznacza, że miejsce prze
 - **Rywale:** są ułożeni w kolejności gry, od następnej osoby. Od lewej do prawej to kierunek zgodny ze strzałkami na stole.
 - **Komunikaty:** pod stołem widać dwa ostatnie zdarzenia, a 50 ostatnich jest pod przyciskiem „Przebieg”.
 - **Ekran:** gra mieści się na ekranie telefonu bez przewijania strony. Główny układ jest pionowy, ale w poziomie też da się grać.
+- **Starsze iPhone'y:** gra wymaga iOS 15.4, bo wcześniej Safari nie zna okien `<dialog>`, np. wyboru koloru. Przed iOS 16 talia i stos mają prostszy, trochę mniejszy rozmiar, zależny od ekranu.
 - **Kopiowanie linku:** wymaga HTTPS (tunel) lub localhost. Gdzie indziej link zostaje zaznaczony do ręcznego skopiowania.
 
 ### Animacje

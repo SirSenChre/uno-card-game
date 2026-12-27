@@ -384,11 +384,19 @@ label {
 }
 
 .piles {
-  --pile-w: clamp(62px, min(38cqh, 24cqw), 130px);
+  /* Zapas dla iOS 15: zależy od ekranu, więc jest ostrożniejszy niż rozmiar niżej. */
+  --pile-w: clamp(62px, min(11vh, 22vw), 130px);
 
   position: relative;
   display: flex;
   gap: calc(var(--pile-w) * 0.28);
+}
+
+/* Dokładny rozmiar według wolnego miejsca na stole (Safari od wersji 16). */
+@supports (width: 1cqh) {
+  .piles {
+    --pile-w: clamp(62px, min(38cqh, 24cqw), 130px);
+  }
 }
 
 .pile {
@@ -735,7 +743,13 @@ dialog > button {
   }
 
   .piles {
-    --pile-w: clamp(44px, 34cqh, 90px);
+    --pile-w: clamp(44px, 17vh, 90px);
+  }
+
+  @supports (width: 1cqh) {
+    .piles {
+      --pile-w: clamp(44px, 34cqh, 90px);
+    }
   }
 
   .hand-area {
