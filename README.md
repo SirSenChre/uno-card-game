@@ -17,7 +17,8 @@ Testy: `npm test`
 
 ## Struktura
 
-- `server.js` – serwer HTTP
+- `server.js` – serwer HTTP i Socket.IO
+- `rooms.js` – pokoje, tokeny, host i limity czasu
 - `game.js` – zasady gry, bez sieci
 - `public/` – pliki dla przeglądarki
 - `public/cards.js` – nazwy plików i polskie etykiety kart
@@ -28,7 +29,7 @@ Testy: `npm test`
 
 - [x] 1. Szkielet projektu, grafiki, podgląd kart
 - [x] 2. Zasady gry (`game.js`) z testami
-- [ ] 3. Serwer: pokoje, tury, powrót do gry
+- [x] 3. Serwer: pokoje, tury, powrót do gry
 - [ ] 4. Prosty interfejs
 - [ ] 5. Dopracowany wygląd
 - [ ] 6. Animacje podstawowe
@@ -57,4 +58,35 @@ Testy: `npm test`
 
 ### Zdarzenia
 
-Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: `game_started`, `first_card`, `card_played`, `color_chosen`, `uno_declared`, `uno_caught`, `pile_reshuffled`, `cards_drawn`, `direction_changed`, `turn_skipped`, `player_passed`, `turn_changed`, `game_over`. Do graczy wolno wysyłać tylko wynik `viewFor()` i `eventsFor()`, bo usuwają one cudze karty.
+Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: `game_started`, `first_card`, `card_played`, `color_chosen`, `uno_declared`, `uno_caught`, `pile_reshuffled`, `cards_drawn`, `direction_changed`, `turn_skipped`, `player_passed`, `cards_returned`, `turn_changed`, `game_over`. Do graczy wolno wysyłać tylko wynik `viewFor()` i `eventsFor()`, bo usuwają one cudze karty.
+
+### Pokoje i powrót do gry
+
+- **Kod pokoju:** 4 znaki bez łatwych do pomylenia (0/O, 1/I/L). Wielkość liter nie ma znaczenia.
+- **Nick:** bez znaków niewidocznych, skracany do 16 znaków, w pokoju nie może się powtarzać.
+- **Rozłączenie w trakcie partii:** miejsce i karty czekają do końca partii. Gdy przychodzi tura takiej osoby, po 30 s serwer dobiera kartę i pasuje, także wtedy, gdy dobrana karta pasuje.
+- **Wykrycie rozłączenia:** zamknięcie strony widać od razu. Nagła utrata zasięgu wychodzi na jaw po najwyżej ok. 20 s i dopiero wtedy rusza 30 s.
+- **Rozłączenie poza partią:** po 2 minutach miejsce przepada, jeśli w pokoju jest ktoś inny. Dzięki temu nieobecne osoby nie blokują następnej partii.
+- **Nikogo w pokoju:** partia stoi i czeka. Po 30 minutach pokój znika.
+- **Wyjście w trakcie partii:** jest ostateczne. Karty gracza trafiają na spód talii, a ostatnia pozostała osoba wygrywa.
+- **Host:** rola przechodzi dalej, gdy host wyjdzie albo straci miejsce, w pierwszej kolejności na kogoś obecnego. Samo rozłączenie jej nie odbiera.
+- **Dołączanie:** tylko poza trwającą partią. Nowa osoba po zakończonej partii przenosi wszystkich do poczekalni.
+- **Jedno połączenie na miejsce:** otwarcie gry z tym samym tokenem w drugim miejscu rozłącza pierwsze.
+- **Restart serwera:** usuwa wszystkie pokoje, bo stan jest tylko w pamięci.
+
+### Protokół Socket.IO
+
+Każde żądanie dostaje odpowiedź `{ ok: true, ... }` albo `{ ok: false, code, message }`.
+
+| Żądanie | Dane |
+| --- | --- |
+| `room:create` | `nick` |
+| `room:join` | `code`, `nick` |
+| `room:resume` | `code`, `token` |
+| `room:leave`, `game:start`, `game:draw`, `game:pass`, `game:uno` | – |
+| `game:play` | `cardId`, `color` (joker), `uno` |
+| `game:catch` | `targetId` |
+
+Tworzenie, dołączanie i powrót zwracają `code`, `playerId` i `token`. `game:start` służy też do „Jeszcze raz”.
+
+Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `state` (pełny stan) i `events` (co się właśnie stało). Pokój dodaje zdarzenia `player_joined`, `player_left`, `player_disconnected`, `player_reconnected`, `host_changed` i `turn_timed_out`. `session_replaced` oznacza, że miejsce przejęło inne połączenie.
