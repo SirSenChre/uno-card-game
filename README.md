@@ -27,6 +27,8 @@ Testy: `npm test`
 - `public/` – pliki dla przeglądarki
 - `public/index.html`, `public/app.js` – ekrany gry
 - `public/connection.js` – połączenie z serwerem i powrót do gry
+- `public/update-queue.js` – kolejka aktualizacji i pomijanie animacji
+- `public/flights.js` – animacje kart
 - `public/messages.js` – polskie opisy zdarzeń
 - `public/cards.js` – nazwy plików i polskie etykiety kart
 - `public/cards/` – grafiki kart i rewers
@@ -39,7 +41,7 @@ Testy: `npm test`
 - [x] 3. Serwer: pokoje, tury, powrót do gry
 - [x] 4. Prosty interfejs
 - [x] 5. Dopracowany wygląd
-- [ ] 6. Animacje podstawowe
+- [x] 6. Animacje podstawowe
 - [ ] 7. Efekty specjalne
 - [ ] 8. Test całości
 
@@ -108,3 +110,12 @@ Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `stat
 - **Komunikaty:** pod stołem widać dwa ostatnie zdarzenia, a 50 ostatnich jest pod przyciskiem „Przebieg”.
 - **Ekran:** gra mieści się na ekranie telefonu bez przewijania strony. Główny układ jest pionowy, ale w poziomie też da się grać.
 - **Kopiowanie linku:** wymaga HTTPS (tunel) lub localhost. Gdzie indziej link zostaje zaznaczony do ręcznego skopiowania.
+
+### Animacje
+
+- **Najpierw stan, potem ruch:** ekran od razu pokazuje nowy stan, a animacja leci w osobnej warstwie. Przerwana w dowolnej chwili zostawia poprawny ekran.
+- **Kolejka:** zmiany z serwera są pokazywane po kolei. Gdy czekają więcej niż dwie, animacje są pomijane.
+- **Bez animacji:** gdy karta przeglądarki jest ukryta, połączenie się zerwie albo system ma włączone ograniczenie ruchu.
+- **Własny ruch:** przerywa trwającą animację, żeby gra nie czekała.
+- **Czasy:** zagranie 320 ms, dobranie jednej karty 300 ms, każda następna karta zaczyna 90 ms później. Rozdanie trwa najwyżej ok. 1,5 s razem z pierwszą kartą, niezależnie od liczby graczy.
+- **Grafiki:** karty wczytują się zawczasu w poczekalni i przeglądarka pamięta je przez dobę.
