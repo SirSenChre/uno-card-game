@@ -38,7 +38,7 @@ Testy: `npm test`
 - [x] 2. Zasady gry (`game.js`) z testami
 - [x] 3. Serwer: pokoje, tury, powrót do gry
 - [x] 4. Prosty interfejs
-- [ ] 5. Dopracowany wygląd
+- [x] 5. Dopracowany wygląd
 - [ ] 6. Animacje podstawowe
 - [ ] 7. Efekty specjalne
 - [ ] 8. Test całości
@@ -103,5 +103,8 @@ Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `stat
 - **Link do pokoju:** ma postać `/?pokoj=KOD`. Link do innego pokoju jest ważniejszy niż zapisane miejsce.
 - **UNO:** przycisk można wcisnąć przed zagraniem przedostatniej karty (zostaje podświetlony) albo tuż po nim.
 - **Złapanie:** przycisk z nickiem pojawia się tylko wtedy, gdy jest kogo złapać.
-- **Ręka:** karty są posortowane według koloru i wartości, a te, które można zagrać, mają ramkę.
+- **Ręka:** karty są posortowane według koloru i wartości. W swojej turze te, które można zagrać, są uniesione i mają żółtą ramkę, a reszta jest przyciemniona. Karty nachodzą na siebie, a gdy jest ich dużo, układają się w kilku rzędach, bez przewijania w bok.
+- **Rywale:** są ułożeni w kolejności gry, od następnej osoby. Od lewej do prawej to kierunek zgodny ze strzałkami na stole.
+- **Komunikaty:** pod stołem widać dwa ostatnie zdarzenia, a 50 ostatnich jest pod przyciskiem „Przebieg”.
+- **Ekran:** gra mieści się na ekranie telefonu bez przewijania strony. Główny układ jest pionowy, ale w poziomie też da się grać.
 - **Kopiowanie linku:** wymaga HTTPS (tunel) lub localhost. Gdzie indziej link zostaje zaznaczony do ręcznego skopiowania.
