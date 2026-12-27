@@ -6,7 +6,7 @@ import {
 } from './cards.js';
 import { Animations } from './animations.js';
 import { connect, linkedCode, roomLink, savedNick } from './connection.js';
-import { cardCount, describeEvent, describeResult, nickOf } from './messages.js';
+import { cardCount, describeEvent, describeResult, nickOf, secondsLeft } from './messages.js';
 import { UpdateQueue } from './update-queue.js';
 
 const LOG_LIMIT = 50;
@@ -16,6 +16,8 @@ const MAX_OPPONENT_COLS = 5;
 const MIN_CARD_STEP = 36;
 const CARD_GAP = 6;
 const TOAST_MS = 4000;
+const TIMER_REFRESH_MS = 200;
+const URGENT_SECONDS = 10;
 const VALUE_ORDER = [...COLOR_VALUES, ...WILD_VALUES];
 
 const $ = (id) => document.getElementById(id);
@@ -31,6 +33,8 @@ let busy = false;
 let unoArmed = false;
 // Joker czekający na wybór koloru.
 let wildCardId = null;
+// Koniec tury z pokazanego stanu według zegara tego urządzenia.
+let turnEndsAt = null;
 let toastTimer;
 let preloadedImages = null;
 
@@ -51,7 +55,8 @@ const queue = new UpdateQueue({
 const connection = connect({
   onUpdate(update) {
     replaced = false;
-    queue.push(update);
+    // Czas płynie od odebrania, a nie od pokazania stanu po animacji.
+    queue.push({ ...update, receivedAt: Date.now() });
     render();
   },
   onOnline() {
@@ -80,6 +85,7 @@ const connection = connect({
 function showUpdates(updates) {
   for (const update of updates) {
     state = update.state;
+    turnEndsAt = state.turnRemainingMs === null ? null : update.receivedAt + state.turnRemainingMs;
     logEvents(update.events);
   }
   render();
@@ -243,7 +249,8 @@ function renderGame() {
   $('pile-count').textContent = game.drawPileCount;
 
   $('turn').textContent = turnText();
-  $('turn').classList.toggle('my-turn', myTurn);
+  $('turn-bar').classList.toggle('my-turn', myTurn);
+  renderTimer();
 
   $('draw').disabled = !canAct || !game.canDraw;
   $('draw-pile').disabled = $('draw').disabled;
@@ -251,6 +258,17 @@ function renderGame() {
   renderUno(canAct);
   renderHand(canAct, myTurn);
   renderResult(finished);
+}
+
+/** Tylko odliczanie. Nie rusza tekstu tury, żeby czytnik ekranu go nie powtarzał. */
+function renderTimer() {
+  const running = online && turnEndsAt !== null;
+  $('turn-timer').hidden = !running;
+  if (!running) return;
+  const seconds = secondsLeft(turnEndsAt - Date.now());
+  const text = `${seconds} s`;
+  if ($('turn-timer').textContent !== text) $('turn-timer').textContent = text;
+  $('turn-timer').classList.toggle('urgent', seconds <= URGENT_SECONDS);
 }
 
 function turnText() {
@@ -506,6 +524,7 @@ for (const color of COLORS) {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) queue.flush();
 });
+setInterval(renderTimer, TIMER_REFRESH_MS);
 new ResizeObserver(layoutHand).observe($('hand-area'));
 $('nick').value = savedNick.get();
 $('code').value = linkedCode();

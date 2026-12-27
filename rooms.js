@@ -10,8 +10,13 @@ export const CODE_LENGTH = 4;
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
 export const DEFAULT_OPTIONS = {
-  // Po tym czasie serwer gra za rozłączonego gracza, który blokuje turę.
+  // Twardy limit każdej tury, liczony od jej początku.
+  turnLimitMs: 60_000,
+  // Tyle ma w swojej turze rozłączony gracz, zanim serwer zagra za niego.
   turnTimeoutMs: 30_000,
+  // Krótszy limit dla kogoś, kto przez rozłączenie pominął już kilka tur z rzędu.
+  shortTurnTimeoutMs: 5_000,
+  missedTurnsForShortTimeout: 2,
   // Po tym czasie rozłączony gracz traci miejsce, ale tylko poza trwającą partią.
   seatTimeoutMs: 2 * 60_000,
   // Po tym czasie znika pokój, w którym nikt nie jest połączony.
@@ -50,6 +55,59 @@ class Countdown {
   cancel() {
     clearTimeout(this.#timer);
     this.#timer = null;
+  }
+}
+
+/**
+ * Zegar jednej tury. Liczy tylko czas, w którym działa, więc po przerwie
+ * rusza z tym, co zostało.
+ */
+class TurnClock {
+  #limitMs;
+  #action;
+  #timer = null;
+  #elapsed = 0;
+  #runningSince = null;
+  // Termin dla rozłączonego gracza, liczony tak jak #elapsed.
+  #absentDeadline = Infinity;
+
+  constructor(limitMs, action) {
+    this.#limitMs = limitMs;
+    this.#action = action;
+  }
+
+  get remainingMs() {
+    return Math.max(0, Math.min(this.#limitMs, this.#absentDeadline) - this.#elapsedNow());
+  }
+
+  /** Nowa tura: pełny czas. Zegar rusza dopiero po update(). */
+  reset() {
+    this.stop();
+    this.#elapsed = 0;
+    this.#absentDeadline = Infinity;
+  }
+
+  /** absentLimitMs: czas od rozłączenia albo null, gdy gracz jest obecny. */
+  update(running, absentLimitMs) {
+    this.stop();
+    if (absentLimitMs === null) {
+      this.#absentDeadline = Infinity;
+    } else if (this.#absentDeadline === Infinity) {
+      this.#absentDeadline = this.#elapsed + absentLimitMs;
+    }
+    if (!running) return;
+    this.#runningSince = performance.now();
+    this.#timer = setTimeout(this.#action, this.remainingMs);
+  }
+
+  stop() {
+    clearTimeout(this.#timer);
+    this.#elapsed = this.#elapsedNow();
+    this.#runningSince = null;
+  }
+
+  #elapsedNow() {
+    return this.#elapsed + (this.#runningSince === null ? 0 : performance.now() - this.#runningSince);
   }
 }
 
@@ -103,7 +161,7 @@ export class RoomManager {
 class Room {
   #options;
   #onEmpty;
-  #turnCountdown;
+  #turnClock;
   #roomCountdown;
   #version = 0;
 
@@ -114,7 +172,7 @@ class Room {
     this.game = null;
     this.#options = options;
     this.#onEmpty = onEmpty;
-    this.#turnCountdown = new Countdown(options.turnTimeoutMs, () => this.#playForAbsent());
+    this.#turnClock = new TurnClock(options.turnLimitMs, () => this.#endTurnByTimeout());
     this.#roomCountdown = new Countdown(options.roomTimeoutMs, () => this.close());
   }
 
@@ -139,6 +197,8 @@ class Room {
       token: randomBytes(32).toString('base64url'),
       nick,
       connection,
+      // Kolejne tury pominięte z powodu rozłączenia.
+      missedTurns: 0,
     };
     player.seatCountdown = new Countdown(this.#options.seatTimeoutMs, () => this.leave(player));
     this.players.push(player);
@@ -155,6 +215,7 @@ class Room {
 
     const previous = player.connection;
     player.connection = connection;
+    player.missedTurns = 0;
     if (previous && previous !== connection) previous.replaced();
     this.#commit(previous ? [] : [{ type: 'player_reconnected', playerId: player.id }]);
     return player;
@@ -208,25 +269,40 @@ class Room {
   }
 
   close() {
-    this.#turnCountdown.cancel();
+    this.#turnClock.stop();
     this.#roomCountdown.cancel();
     for (const player of this.players) player.seatCountdown.cancel();
     this.#onEmpty();
   }
 
-  #playForAbsent() {
+  /** Czas minął: serwer dobiera, jeśli gracz jeszcze tego nie zrobił, i pasuje. */
+  #endTurnByTimeout() {
     const { game } = this;
     const { id } = game.currentPlayer;
-    const events = [{ type: 'turn_timed_out', playerId: id }];
+    const player = this.#currentPlayer();
+    const reason = player.connection ? 'idle' : 'disconnected';
+    if (reason === 'disconnected') player.missedTurns += 1;
+    const events = [{ type: 'turn_timed_out', playerId: id, reason }];
     if (game.drawnCardId === null) events.push(...game.drawCard(id));
     if (game.drawnCardId !== null) events.push(...game.pass(id));
     this.#commit(events);
   }
 
+  #currentPlayer() {
+    return this.players.find(({ id }) => id === this.game.currentPlayer.id);
+  }
+
+  #absentLimitMs({ connection, missedTurns }) {
+    if (connection) return null;
+    return missedTurns >= this.#options.missedTurnsForShortTimeout
+      ? this.#options.shortTurnTimeoutMs
+      : this.#options.turnTimeoutMs;
+  }
+
   /** Po każdej zmianie: aktualizuje odliczanie i wysyła stan ze zdarzeniami. */
   #commit(events) {
     this.#version += 1;
-    if (events.some(({ type }) => type === 'turn_changed')) this.#turnCountdown.cancel();
+    if (events.some(({ type }) => type === 'turn_changed')) this.#turnClock.reset();
     this.#updateCountdowns();
     for (const player of this.players) {
       player.connection?.send({
@@ -240,10 +316,10 @@ class Room {
   #updateCountdowns() {
     const playing = this.phase === 'playing';
     const anyoneHere = this.players.some(({ connection }) => connection);
-    const current = playing && this.players.find(({ id }) => id === this.game.currentPlayer.id);
 
-    // Gdy nie ma nikogo, nikt nie czeka: partia stoi do czyjegoś powrotu.
-    this.#turnCountdown.update(playing && anyoneHere && !current.connection);
+    // Gdy nie ma nikogo, nikt nie czeka: partia i zegar stoją do czyjegoś powrotu.
+    this.#turnClock.update(playing && anyoneHere,
+      playing ? this.#absentLimitMs(this.#currentPlayer()) : null);
     this.#roomCountdown.update(!anyoneHere);
     for (const player of this.players) {
       player.seatCountdown.update(!playing && anyoneHere && !player.connection);
@@ -258,6 +334,8 @@ class Room {
       phase: this.phase,
       playerId: player.id,
       hostId: this.hostId,
+      // Pozostały czas, a nie godzina, bo zegary urządzeń się różnią.
+      turnRemainingMs: this.phase === 'playing' ? Math.ceil(this.#turnClock.remainingMs) : null,
       players: this.players.map(({ id, nick, connection }) => ({
         id, nick, connected: connection !== null,
       })),

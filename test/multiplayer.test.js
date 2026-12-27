@@ -212,6 +212,128 @@ describe('tury', { concurrency: true }, () => {
   });
 });
 
+describe('limit czasu tury', { concurrency: true }, () => {
+  const timeouts = (client) => client.events.filter(({ type }) => type === 'turn_timed_out');
+
+  test('domyślne limity', () => {
+    assert.equal(DEFAULT_OPTIONS.turnLimitMs, 60_000);
+    assert.equal(DEFAULT_OPTIONS.turnTimeoutMs, 30_000);
+    assert.equal(DEFAULT_OPTIONS.shortTurnTimeoutMs, 5_000);
+    assert.equal(DEFAULT_OPTIONS.missedTurnsForShortTimeout, 2);
+  });
+
+  test('bezczynny obecny gracz traci turę po limicie', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 150 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active, others: [observer] } = byTurn(opened);
+    const { turnRemainingMs } = observer.state;
+    assert.ok(turnRemainingMs > 0 && turnRemainingMs <= 150);
+    await observer.untilEvent('turn_timed_out');
+    assert.deepEqual(timeouts(observer)[0],
+      { type: 'turn_timed_out', playerId: active.seat.playerId, reason: 'idle' });
+    assert.equal(observer.state.players.every(({ connected }) => connected), true);
+  });
+
+  test('dobranie karty nie zeruje limitu, a serwer nie dobiera drugi raz', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 400 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active, others: [observer] } = byTurn(opened);
+    // Joker na wierzchu talii: po dobraniu tura trwa dalej.
+    const { drawPile } = opened.room.game;
+    drawPile.push(...drawPile.splice(drawPile.findIndex(({ color }) => color === null), 1));
+    await sleep(200);
+    await active.ok('game:draw');
+    assert.ok(active.state.turnRemainingMs <= 210, String(active.state.turnRemainingMs));
+
+    await observer.untilEvent('turn_timed_out');
+    const update = observer.updates.find(({ events }) => events[0]?.type === 'turn_timed_out');
+    assert.deepEqual(update.events.map(({ type }) => type), ['turn_timed_out', 'player_passed', 'turn_changed']);
+  });
+
+  test('wielokrotne rozłączenia i powroty nie wydłużają tury', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 600, turnTimeoutMs: 300 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active, others: [observer] } = byTurn(opened);
+    const startedAt = performance.now();
+    const remaining = [];
+    let client = active;
+    while (timeouts(observer).length === 0) {
+      assert.ok(performance.now() - startedAt < 1500, 'tura trwa za długo');
+      client.disconnect();
+      await sleep(40);
+      client = await server.connect();
+      await client.ok('room:resume', { code: opened.code, token: active.seat.token });
+      if (timeouts(observer).length === 0) remaining.push(client.state.turnRemainingMs);
+      await sleep(40);
+    }
+    // Każde rozłączenie było krótsze niż 300 ms, więc zadziałał dopiero twardy limit.
+    assert.ok(performance.now() - startedAt >= 550);
+    assert.ok(remaining.length > 2);
+    assert.deepEqual(remaining, [...remaining].sort((a, b) => b - a));
+  });
+
+  test('rozłączenie pod koniec tury nie daje czasu ponad twardy limit', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 400, turnTimeoutMs: 300 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active, others: [observer] } = byTurn(opened);
+    await sleep(250);
+    active.disconnect();
+    await observer.untilEvent('player_disconnected');
+    assert.ok(observer.state.turnRemainingMs <= 160, String(observer.state.turnRemainingMs));
+    await observer.untilEvent('turn_timed_out');
+    assert.equal(timeouts(observer)[0].reason, 'disconnected');
+  });
+
+  test('po dwóch pominiętych turach limit jest krótszy, a powrót go przywraca', async (t) => {
+    const server = await startServer(t, { turnTimeoutMs: 200, shortTurnTimeoutMs: 50 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active: absent, others: [present] } = byTurn(opened);
+    const id = absent.seat.playerId;
+    const absentTurnMs = async () => {
+      if (present.state.game.currentPlayerId !== id) {
+        // Obecny gracz tylko oddaje turę.
+        await present.ok('game:draw');
+        if (present.state.game.canPass) await present.ok('game:pass');
+      }
+      return present.state.turnRemainingMs;
+    };
+    const skipped = (count) => present.until(() => timeouts(present).length === count, `pominięcie ${count}`);
+
+    absent.disconnect();
+    await present.untilEvent('player_disconnected');
+    assert.ok(await absentTurnMs() > 50);
+    await skipped(1);
+    assert.ok(await absentTurnMs() > 50);
+    await skipped(2);
+    assert.ok(await absentTurnMs() <= 50);
+    await skipped(3);
+
+    const back = await server.connect();
+    await back.ok('room:resume', { code: opened.code, token: absent.seat.token });
+    back.disconnect();
+    await present.until(({ state }) => !state.players.find((player) => player.id === id).connected);
+    assert.ok(await absentTurnMs() > 50);
+  });
+
+  test('zegar stoi, gdy nie ma nikogo, i rusza z pozostałym czasem', async (t) => {
+    const server = await startServer(t, { turnLimitMs: 500 });
+    const opened = await openGame(server, ['Ala', 'Olek']);
+    const { active } = byTurn(opened);
+    const { hand } = opened.room.game.currentPlayer;
+    await sleep(150);
+    opened.clients.forEach((client) => client.disconnect());
+    await sleep(600);
+    assert.equal(opened.room.game.currentPlayer.id, active.seat.playerId);
+    assert.equal(opened.room.game.currentPlayer.hand, hand);
+
+    const back = await server.connect();
+    await back.ok('room:resume', { code: opened.code, token: active.seat.token });
+    const { turnRemainingMs } = back.state;
+    assert.ok(turnRemainingMs > 100 && turnRemainingMs <= 360, String(turnRemainingMs));
+    await back.untilEvent('turn_timed_out');
+  });
+});
+
 describe('powrót do gry', { concurrency: true }, () => {
   test('token przywraca miejsce i karty', async (t) => {
     const server = await startServer(t);
@@ -257,6 +379,7 @@ describe('powrót do gry', { concurrency: true }, () => {
     const update = observer.updates.slice(from).find(({ events }) => events[0].type === 'turn_timed_out');
     assert.deepEqual(update.events.map(({ type }) => type),
       ['turn_timed_out', 'cards_drawn', 'player_passed', 'turn_changed']);
+    assert.equal(update.events[0].reason, 'disconnected');
     assert.notEqual(observer.state.game.currentPlayerId, active.seat.playerId);
     assert.equal(opened.room.game.players.find(({ id }) => id === active.seat.playerId).hand.length, 8);
   });

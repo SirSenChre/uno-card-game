@@ -11,6 +11,11 @@ export function cardCount(count) {
   return `${count} kart`;
 }
 
+/** Pozostały czas tury; ostatnia sekunda to „1 s”, a po niej „0 s”. */
+export function secondsLeft(ms) {
+  return Math.max(0, Math.ceil(ms / 1000));
+}
+
 export function nickOf(state, playerId) {
   const player = [...state.players, ...(state.game?.players ?? [])]
     .find(({ id }) => id === playerId);
@@ -43,7 +48,9 @@ export function describeEvent(event, state) {
     case 'turn_skipped': return `${who}: strata kolejki`;
     case 'direction_changed': return 'Zmiana kierunku gry';
     case 'player_passed': return `${who}: pas`;
-    case 'turn_timed_out': return `${who}: brak połączenia, serwer dobiera i pasuje`;
+    case 'turn_timed_out': return event.reason === 'idle'
+      ? `${who}: koniec czasu, serwer kończy turę`
+      : `${who}: brak połączenia, serwer kończy turę`;
     case 'uno_declared': return `${who}: UNO!`;
     case 'uno_caught': return `${who}: brak UNO, kara! (${nameOf(event.catcherId)} – złapanie)`;
     case 'pile_reshuffled': return 'Talia przetasowana';

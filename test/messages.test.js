@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { cardCount, describeEvent, describeResult } from '../public/messages.js';
+import {
+  cardCount, describeEvent, describeResult, secondsLeft,
+} from '../public/messages.js';
 
 const state = {
   playerId: 'a',
@@ -26,6 +28,16 @@ test('opisy zdarzeń', () => {
   assert.equal(describe({ type: 'uno_caught', playerId: 'b', catcherId: 'a' }), 'Olek: brak UNO, kara! (Ty – złapanie)');
   assert.equal(describe({ type: 'player_left', playerId: 'x', nick: 'Jan' }), 'Jan: wyjście z pokoju');
   assert.equal(describe({ type: 'turn_changed', playerId: 'b' }), null);
+});
+
+test('koniec czasu i brak połączenia mają różne opisy', () => {
+  const describe = (reason) => describeEvent({ type: 'turn_timed_out', playerId: 'b', reason }, state);
+  assert.equal(describe('idle'), 'Olek: koniec czasu, serwer kończy turę');
+  assert.equal(describe('disconnected'), 'Olek: brak połączenia, serwer kończy turę');
+});
+
+test('pozostałe sekundy są zaokrąglane w górę i nie spadają poniżej zera', () => {
+  assert.deepEqual([60_000, 59_001, 1, 0, -500].map(secondsLeft), [60, 60, 1, 0, 0]);
 });
 
 test('opis wyniku, także gdy zwycięzca wyszedł z pokoju', () => {

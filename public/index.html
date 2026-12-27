@@ -101,7 +101,11 @@
 
     <section class="controls">
       <ol id="feed" class="feed" aria-live="polite"></ol>
-      <p id="turn" class="turn" role="status"></p>
+      <div id="turn-bar" class="turn">
+        <p id="turn" role="status"></p>
+        <!-- Poza role="status": czytnik ekranu odczyta czas na żądanie, ale nie ogłasza sekund. -->
+        <span id="turn-timer" class="turn-timer" role="timer" aria-label="Pozostały czas tury" hidden></span>
+      </div>
       <div class="actions">
         <button type="button" id="draw">Dobierz</button>
         <button type="button" id="pass">Pasuj</button>

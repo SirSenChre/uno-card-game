@@ -455,13 +455,37 @@ label {
 }
 
 .turn {
-  overflow: hidden;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
   padding: 6px 12px;
   border-radius: 10px;
   background: var(--panel);
-  text-align: center;
+}
+
+.turn p {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.turn-timer {
+  flex: none;
+  min-width: 3.2em;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: rgb(0 0 0 / 0.35);
+  color: #fff;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  text-align: center;
+}
+
+.turn-timer.urgent {
+  background: var(--red);
 }
 
 .turn.my-turn {
