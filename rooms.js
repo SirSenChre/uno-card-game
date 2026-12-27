@@ -9,6 +9,8 @@ export const CODE_LENGTH = 4;
 // Bez znaków, które łatwo pomylić: 0/O, 1/I/L.
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
+const ATTEMPT_ID = /^[0-9a-f]{32}$/;
+
 export const DEFAULT_OPTIONS = {
   // Twardy limit każdej tury, liczony od jej początku.
   turnLimitMs: 60_000,
@@ -30,6 +32,10 @@ function cleanNick(value) {
   const nick = text.replace(/\p{C}/gu, '').replace(/\s+/g, ' ').trim();
   if (!nick) throw new GameError('invalid_nick', 'Podaj nick.');
   return [...nick].slice(0, NICK_MAX_LENGTH).join('').trim();
+}
+
+function cleanCode(value) {
+  return typeof value === 'string' ? value.trim().toUpperCase() : '';
 }
 
 /** Odlicza czas, dopóki warunek jest spełniony. */
@@ -112,24 +118,52 @@ class TurnClock {
 }
 
 export class RoomManager {
+  // Zakończone próby wejścia: attemptId -> { kind, room, player }.
+  // Kto zna identyfikator, dostaje token, więc nie może on trafić do innych ani do logów.
+  #attempts = new Map();
+
   constructor(options = {}) {
     this.options = { ...DEFAULT_OPTIONS, ...options };
     this.rooms = new Map();
   }
 
-  create(nick, connection) {
+  /**
+   * Miejsce zajęte wcześniej w tej samej próbie albo null.
+   * kind: 'create' lub 'join'; code tylko przy dołączaniu.
+   */
+  findAttempt(kind, attemptId, code) {
+    if (attemptId === undefined) return null;
+    const invalid = new GameError('invalid_attempt', 'Nieprawidłowy identyfikator próby.');
+    if (typeof attemptId !== 'string' || !ATTEMPT_ID.test(attemptId)) throw invalid;
+    const attempt = this.#attempts.get(attemptId);
+    if (!attempt) return null;
+    // Ten sam identyfikator przy innym pokoju to już inna próba.
+    const sameRoom = kind === 'create' || attempt.room.code === cleanCode(code);
+    if (attempt.kind !== kind || !sameRoom) throw invalid;
+    return attempt;
+  }
+
+  /** Powtórzona próba: to samo miejsce i token, ewentualnie na nowym połączeniu. */
+  repeat({ room, player }, connection) {
+    room.attach(player, connection);
+    return { room, player };
+  }
+
+  create(nick, connection, attemptId) {
     const cleaned = cleanNick(nick);
     if (this.rooms.size >= this.options.maxRooms) {
       throw new GameError('too_many_rooms', 'Serwer jest pełny. Spróbuj później.');
     }
-    const room = new Room(this.#freeCode(), this.options, () => this.rooms.delete(room.code));
+    const room = new Room(this.#freeCode(), this.options, {
+      onEmpty: () => this.rooms.delete(room.code),
+      onSeatFreed: (player) => this.#attempts.delete(player.attemptId),
+    });
     this.rooms.set(room.code, room);
-    return { room, player: room.join(cleaned, connection) };
+    return this.#enter('create', room, cleaned, connection, attemptId);
   }
 
-  join(code, nick, connection) {
-    const room = this.#find(code);
-    return { room, player: room.join(cleanNick(nick), connection) };
+  join(code, nick, connection, attemptId) {
+    return this.#enter('join', this.#find(code), cleanNick(nick), connection, attemptId);
   }
 
   resume(code, token, connection) {
@@ -142,8 +176,17 @@ export class RoomManager {
     this.rooms.clear();
   }
 
+  #enter(kind, room, nick, connection, attemptId) {
+    const player = room.join(nick, connection);
+    if (attemptId !== undefined) {
+      player.attemptId = attemptId;
+      this.#attempts.set(attemptId, { kind, room, player });
+    }
+    return { room, player };
+  }
+
   #find(code) {
-    const room = typeof code === 'string' && this.rooms.get(code.trim().toUpperCase());
+    const room = this.rooms.get(cleanCode(code));
     if (!room) throw new GameError('room_not_found', 'Nie ma takiego pokoju.');
     return room;
   }
@@ -161,17 +204,19 @@ export class RoomManager {
 class Room {
   #options;
   #onEmpty;
+  #onSeatFreed;
   #turnClock;
   #roomCountdown;
   #version = 0;
 
-  constructor(code, options, onEmpty) {
+  constructor(code, options, { onEmpty, onSeatFreed }) {
     this.code = code;
     this.players = [];
     this.hostId = null;
     this.game = null;
     this.#options = options;
     this.#onEmpty = onEmpty;
+    this.#onSeatFreed = onSeatFreed;
     this.#turnClock = new TurnClock(options.turnLimitMs, () => this.#endTurnByTimeout());
     this.#roomCountdown = new Countdown(options.roomTimeoutMs, () => this.close());
   }
@@ -212,13 +257,17 @@ class Room {
   resume(token, connection) {
     const player = typeof token === 'string' && this.players.find((other) => other.token === token);
     if (!player) throw new GameError('seat_not_found', 'Twoje miejsce w pokoju wygasło.');
+    this.attach(player, connection);
+    return player;
+  }
 
+  /** Podłącza gracza do jego miejsca. Poprzednie połączenie, jeśli było, traci je. */
+  attach(player, connection) {
     const previous = player.connection;
     player.connection = connection;
     player.missedTurns = 0;
     if (previous && previous !== connection) previous.replaced();
     this.#commit(previous ? [] : [{ type: 'player_reconnected', playerId: player.id }]);
-    return player;
   }
 
   disconnect(player, connection) {
@@ -248,7 +297,7 @@ class Room {
 
   #remove(player, eventType) {
     if (!this.players.includes(player)) return;
-    player.seatCountdown.cancel();
+    this.#freeSeat(player);
     player.connection = null;
     this.players = this.players.filter((other) => other !== player);
     if (this.players.length === 0) {
@@ -288,7 +337,7 @@ class Room {
     }
 
     const { game, events } = startGame(playing.map(({ id }) => id));
-    for (const { seatCountdown } of skipped) seatCountdown.cancel();
+    skipped.forEach((other) => this.#freeSeat(other));
     this.players = playing;
     this.game = game;
     this.nicks = new Map(playing.map(({ id, nick }) => [id, nick]));
@@ -307,8 +356,13 @@ class Room {
   close() {
     this.#turnClock.stop();
     this.#roomCountdown.cancel();
-    for (const player of this.players) player.seatCountdown.cancel();
+    this.players.forEach((player) => this.#freeSeat(player));
     this.#onEmpty();
+  }
+
+  #freeSeat(player) {
+    player.seatCountdown.cancel();
+    this.#onSeatFreed(player);
   }
 
   /** Czas minął: serwer dobiera, jeśli gracz jeszcze tego nie zrobił, i pasuje. */

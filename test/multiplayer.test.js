@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { describe, test } from 'node:test';
 import { CODE_ALPHABET, DEFAULT_OPTIONS } from '../rooms.js';
@@ -346,6 +347,129 @@ describe('nowa partia bez nieobecnych', { concurrency: true }, () => {
     const { host, room } = await openWithAbsent(server);
     await host.ok('game:start', { skipIds: 'x' });
     assert.equal(room.game.players.length, 3);
+  });
+});
+
+describe('zgubiona odpowiedź przy wejściu', { concurrency: true }, () => {
+  const newId = () => randomBytes(16).toString('hex');
+  /** Wysyła żądanie i zrywa połączenie, nie czekając na odpowiedź. */
+  async function sendAndDrop(server, name, payload, done) {
+    const client = await server.connect();
+    client.socket.emit(name, payload);
+    await client.until(({ state }) => state !== undefined);
+    client.disconnect();
+    await done();
+  }
+
+  test('room:join po zerwaniu oddaje to samo miejsce, także w pełnym pokoju i w trakcie gry', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, ...rest], code, room } = await openRoom(server, Array.from({ length: 9 }, (_, i) => `g${i}`));
+    const payload = { code, nick: 'Olek', attemptId: newId() };
+    await sendAndDrop(server, 'room:join', payload, () => host.untilEvent('player_disconnected'));
+    const { id, token } = room.players[9];
+
+    const second = await server.connect();
+    const seat = await second.ok('room:join', { ...payload, code: code.toLowerCase() });
+    assert.deepEqual(seat, { ok: true, code, playerId: id, token });
+    assert.equal(room.players.length, 10);
+
+    await host.ok('game:start');
+    const third = await server.connect();
+    assert.equal((await third.ok('room:join', payload)).token, token);
+    assert.equal(third.state.game.hand.length, 7);
+    await second.until(({ replaced }) => replaced);
+
+    for (const { updates } of [host, ...rest]) {
+      assert.equal(JSON.stringify(updates).includes(payload.attemptId), false);
+      assert.equal(JSON.stringify(updates).includes(token), false);
+    }
+  });
+
+  test('room:create po zerwaniu oddaje ten sam pokój', async (t) => {
+    const server = await startServer(t);
+    const { rooms } = server.rooms;
+    const payload = { nick: 'Ala', attemptId: newId() };
+    await sendAndDrop(server, 'room:create', payload, async () => {
+      while ([...rooms.values()][0].players[0].connection) await sleep(5);
+    });
+    const [room] = rooms.values();
+    const back = await server.connect();
+    const seat = await back.ok('room:create', payload);
+    assert.equal(seat.code, room.code);
+    assert.equal(seat.token, room.players[0].token);
+    assert.equal(rooms.size, 1);
+    assert.equal(room.players.length, 1);
+  });
+
+  test('powtórka na tym samym połączeniu oddaje miejsce, a inna próba nie', async (t) => {
+    const server = await startServer(t);
+    const host = await server.connect();
+    const create = { nick: 'Ala', attemptId: newId() };
+    const room = await host.ok('room:create', create);
+    assert.deepEqual(await host.ok('room:create', create), room);
+    assert.equal(server.rooms.rooms.size, 1);
+
+    const guest = await server.connect();
+    const join = { code: room.code, nick: 'Olek', attemptId: newId() };
+    const seat = await guest.ok('room:join', join);
+    assert.deepEqual(await guest.ok('room:join', join), seat);
+    assert.equal(guest.replaced, false);
+    assert.equal(guest.state.players.length, 2);
+    await rejected(guest.send('room:join', { ...join, attemptId: newId() }), 'already_in_room');
+    await rejected(host.send('room:join', join), 'already_in_room');
+  });
+
+  test('inna osoba z tym samym nickiem nadal dostaje nick_taken', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host], code } = await openRoom(server, ['Ala']);
+    const payload = { code, nick: 'Olek', attemptId: newId() };
+    await sendAndDrop(server, 'room:join', payload, () => host.untilEvent('player_disconnected'));
+    const stranger = await server.connect();
+    await rejected(stranger.send('room:join', { ...payload, attemptId: newId() }), 'nick_taken');
+    await rejected(stranger.send('room:join', { code, nick: 'Olek' }), 'nick_taken');
+  });
+
+  test('zły format i identyfikator z innego pokoju są odrzucane', async (t) => {
+    const server = await startServer(t);
+    const { code } = await openRoom(server, ['Ala']);
+    const { code: otherCode } = await openRoom(server, ['Ewa']);
+    const client = await server.connect();
+    for (const attemptId of ['', 'abc', 'G'.repeat(32), 'a'.repeat(33), 5, null, {}, ['a'.repeat(32)]]) {
+      await rejected(client.send('room:join', { code, nick: 'Olek', attemptId }), 'invalid_attempt');
+      await rejected(client.send('room:create', { nick: 'Olek', attemptId }), 'invalid_attempt');
+    }
+    const attemptId = newId();
+    await client.ok('room:join', { code, nick: 'Olek', attemptId });
+    const other = await server.connect();
+    await rejected(other.send('room:join', { code: otherCode, nick: 'Olek', attemptId }), 'invalid_attempt');
+    await rejected(other.send('room:create', { nick: 'Olek', attemptId }), 'invalid_attempt');
+  });
+
+  test('identyfikator znika razem z miejscem i z pokojem', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host], code } = await openRoom(server, ['Ala']);
+    const guest = await server.connect();
+    const join = { code, nick: 'Olek', attemptId: newId() };
+    const tokens = [(await guest.ok('room:join', join)).token];
+    await guest.ok('room:leave');
+    tokens.push((await guest.ok('room:join', join)).token);
+    await host.ok('room:kick', { targetId: guest.state.playerId });
+    const last = await guest.ok('room:join', join);
+    tokens.push(last.token);
+    assert.equal(new Set(tokens).size, 3);
+
+    guest.disconnect();
+    await host.until(({ state }) => state.players.some(({ connected }) => !connected));
+    const third = await server.connect();
+    await third.ok('room:join', { code, nick: 'Ewa' });
+    await host.ok('game:start', { skipIds: [last.playerId] });
+    const back = await server.connect();
+    await rejected(back.send('room:join', join), 'game_in_progress');
+
+    const create = { nick: 'Jan', attemptId: newId() };
+    const first = await back.ok('room:create', create);
+    await back.ok('room:leave');
+    assert.notEqual((await back.ok('room:create', create)).token, first.token);
   });
 });
 

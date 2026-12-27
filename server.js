@@ -71,10 +71,14 @@ function handleSocket(socket, rooms) {
     });
   }
 
-  function onEnter(name, enter) {
+  /** findAttempt(payload) zwraca miejsce z tej samej próby, gdy zgubiła się odpowiedź. */
+  function onEnter(name, enter, findAttempt = () => null) {
     on(name, (payload) => {
-      if (session) throw new GameError('already_in_room', 'Jesteś już w pokoju.');
-      session = enter(payload);
+      const repeated = findAttempt(payload);
+      if (session && session.player !== repeated?.player) {
+        throw new GameError('already_in_room', 'Jesteś już w pokoju.');
+      }
+      session = repeated ? rooms.repeat(repeated, connection) : enter(payload);
       const { room, player } = session;
       return { code: room.code, playerId: player.id, token: player.token };
     });
@@ -93,8 +97,12 @@ function handleSocket(socket, rooms) {
     });
   }
 
-  onEnter('room:create', ({ nick }) => rooms.create(nick, connection));
-  onEnter('room:join', ({ code, nick }) => rooms.join(code, nick, connection));
+  onEnter('room:create',
+    ({ nick, attemptId }) => rooms.create(nick, connection, attemptId),
+    ({ attemptId }) => rooms.findAttempt('create', attemptId));
+  onEnter('room:join',
+    ({ code, nick, attemptId }) => rooms.join(code, nick, connection, attemptId),
+    ({ code, attemptId }) => rooms.findAttempt('join', attemptId, code));
   onEnter('room:resume', ({ code, token }) => rooms.resume(code, token, connection));
   onSession('room:leave', ({ room, player }) => {
     session = null;

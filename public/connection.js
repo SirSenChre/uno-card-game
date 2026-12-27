@@ -1,10 +1,12 @@
 // Połączenie z serwerem i miejsce w pokoju zapamiętane w localStorage.
 
 import { io } from '/socket.io/socket.io.esm.min.js';
+import { SeatAttempt } from './seat-attempt.js';
 
 const SESSION_KEY = 'uno-session';
 const NICK_KEY = 'uno-nick';
 const REPLY_TIMEOUT_MS = 8000;
+const NO_ANSWER_CODES = ['no_reply', 'offline'];
 const LOST_SEAT_CODES = ['room_not_found', 'seat_not_found'];
 
 // Przeglądarka może blokować localStorage. Gra ma wtedy działać,
@@ -56,40 +58,57 @@ export class RequestError extends Error {
  *   onUpdate(update)   nowy stan i zdarzenia
  *   onOnline()         połączono; jeśli było zapisane miejsce, już do niego wrócono
  *   onOffline()        połączenie zerwane, trwa ponowne łączenie
- *   onSeatLost(error)  zapisane miejsce już nie istnieje
+ *   onSeatLost(error)  zapisane miejsce już nie istnieje albo nie udała się
+ *                      ponowiona próba wejścia do pokoju
  *   onKicked()         host usunął nas z pokoju
  *   onReplaced()       miejsce przejęła inna karta lub urządzenie
  */
 export function connect(handlers) {
   const socket = io();
+  const attempt = new SeatAttempt(request, () => socket.connected);
 
   socket.on('update', handlers.onUpdate);
   socket.on('disconnect', handlers.onOffline);
   socket.on('connect_error', handlers.onOffline);
   socket.on('session_replaced', handlers.onReplaced);
   socket.on('kicked', () => {
+    attempt.reset();
     forgetSeat();
     handlers.onKicked();
   });
   socket.on('connect', async () => {
-    const session = loadSession();
-    const code = linkedCode();
-    // Link do innego pokoju jest ważniejszy niż zapisane miejsce.
-    if (session && (!code || code === session.code)) {
-      try {
-        await request('room:resume', session);
-      } catch (error) {
-        if (!LOST_SEAT_CODES.includes(error.code)) {
-          // Brak odpowiedzi: miejsce może nadal istnieć, więc próbujemy od nowa.
-          if (socket.connected) socket.disconnect().connect();
-          return;
-        }
-        storage.remove(SESSION_KEY);
-        handlers.onSeatLost(error);
+    try {
+      // Odpowiedź na wejście do pokoju zginęła: miejsce mogło już powstać.
+      if (attempt.isUnanswered) await remember(attempt.repeat());
+      else await resume();
+    } catch (error) {
+      if (NO_ANSWER_CODES.includes(error.code)) {
+        reconnect();
+        return;
       }
+      handlers.onSeatLost(error);
     }
     handlers.onOnline();
   });
+
+  /** Wraca na zapisane miejsce, jeśli jest. */
+  async function resume() {
+    const session = loadSession();
+    const code = linkedCode();
+    // Link do innego pokoju jest ważniejszy niż zapisane miejsce.
+    if (!session || (code && code !== session.code)) return;
+    try {
+      await request('room:resume', session);
+    } catch (error) {
+      if (LOST_SEAT_CODES.includes(error.code)) storage.remove(SESSION_KEY);
+      throw error;
+    }
+  }
+
+  /** Zaczyna połączenie od nowa. Zerwane samo się odnawia. */
+  function reconnect() {
+    if (socket.connected) socket.disconnect().connect();
+  }
 
   function forgetSeat() {
     storage.remove(SESSION_KEY);
@@ -109,16 +128,26 @@ export function connect(handlers) {
     return response;
   }
 
-  async function enter(name, payload) {
-    const { code, token } = await request(name, payload);
+  async function remember(entering) {
+    const { code, token } = await entering;
     storage.set(SESSION_KEY, JSON.stringify({ code, token }));
     history.replaceState(null, '', roomLink(code));
+  }
+
+  async function enter(name, payload) {
+    try {
+      await remember(attempt.enter(name, payload));
+    } catch (error) {
+      // Połączenie trwa, a serwer milczy. Nowe połączenie samo ponowi próbę.
+      if (error.code === 'no_reply') reconnect();
+      throw error;
+    }
   }
 
   return {
     request,
     create: (nick) => enter('room:create', { nick }),
-    join: (code, nick) => enter('room:join', { code, nick }),
+    join: (code, nick) => enter('room:join', { code: code.trim().toUpperCase(), nick }),
     async leave() {
       await request('room:leave');
       forgetSeat();
