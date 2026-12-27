@@ -1,5 +1,5 @@
 // Pokoje: miejsca graczy, host, tokeny i limity czasu. Bez Socket.IO:
-// połączenie to obiekt { send(update), replaced() } dostarczony przez serwer.
+// połączenie to obiekt { send(update), replaced(), kicked() } dostarczony przez serwer.
 
 import { randomBytes, randomInt } from 'node:crypto';
 import { GameError, MAX_PLAYERS, eventsFor, startGame } from './game.js';
@@ -229,6 +229,24 @@ class Room {
   }
 
   leave(player) {
+    this.#remove(player, 'player_left');
+  }
+
+  /** Host usuwa gracza z pokoju, także w trakcie partii. */
+  kick(player, targetId) {
+    if (player.id !== this.hostId) {
+      throw new GameError('host_only', 'Gracza może usunąć tylko host.');
+    }
+    if (targetId === player.id) {
+      throw new GameError('cannot_kick_self', 'Nie możesz usunąć siebie. Możesz wyjść z pokoju.');
+    }
+    const target = this.players.find(({ id }) => id === targetId);
+    if (!target) throw new GameError('player_not_found', 'Tej osoby nie ma już w pokoju.');
+    target.connection?.kicked();
+    this.#remove(target, 'player_kicked');
+  }
+
+  #remove(player, eventType) {
     if (!this.players.includes(player)) return;
     player.seatCountdown.cancel();
     player.connection = null;
@@ -238,7 +256,7 @@ class Room {
       return;
     }
 
-    const events = [{ type: 'player_left', playerId: player.id, nick: player.nick }];
+    const events = [{ type: eventType, playerId: player.id, nick: player.nick }];
     if (this.phase === 'playing') events.push(...this.game.removePlayer(player.id));
     if (this.hostId === player.id) {
       // Najlepiej ktoś obecny, bo nieobecny host nie zacząłby gry.

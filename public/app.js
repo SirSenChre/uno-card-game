@@ -16,6 +16,7 @@ const MAX_OPPONENT_COLS = 5;
 const MIN_CARD_STEP = 36;
 const CARD_GAP = 6;
 const TOAST_MS = 4000;
+const KICKED_TOAST_MS = 10_000;
 const TIMER_REFRESH_MS = 200;
 const URGENT_SECONDS = 10;
 const VALUE_ORDER = [...COLOR_VALUES, ...WILD_VALUES];
@@ -37,6 +38,8 @@ let wildCardId = null;
 let turnEndsAt = null;
 let toastTimer;
 let preloadedImages = null;
+// Czy otwarte pytanie ma jeszcze sens w aktualnym stanie.
+let isQuestionValid = null;
 
 const animations = new Animations($('animation-layer'));
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -73,6 +76,11 @@ const connection = connect({
     state = null;
     showToast(error.message);
   },
+  onKicked() {
+    leaveScreen();
+    showToast('Host usunął cię z pokoju.', KICKED_TOAST_MS);
+    render();
+  },
   onReplaced() {
     queue.clear();
     replaced = true;
@@ -101,11 +109,19 @@ function preloadImages() {
   });
 }
 
-function showToast(message) {
+/** Zapomina pokój po stronie interfejsu: wracamy na ekran startowy. */
+function leaveScreen() {
+  queue.clear();
+  state = null;
+  clearMessages();
+  $('code').value = '';
+}
+
+function showToast(message, duration = TOAST_MS) {
   $('toast').textContent = message;
   $('toast').hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { $('toast').hidden = true; }, TOAST_MS);
+  toastTimer = setTimeout(() => { $('toast').hidden = true; }, duration);
 }
 
 /** Wykonuje akcję i pokazuje ewentualny błąd. */
@@ -113,6 +129,8 @@ async function attempt(action) {
   try {
     await action();
   } catch (error) {
+    // Ruch wysłany tuż przed usunięciem z pokoju: ważniejszy jest komunikat o usunięciu.
+    if (error.code === 'not_in_room' && !state) return;
     if (!error.code) console.error(error);
     showToast(error.code ? error.message : 'Coś poszło nie tak.');
   }
@@ -128,6 +146,37 @@ async function attemptMove(action) {
   await attempt(action);
   busy = false;
   render();
+}
+
+/**
+ * Pytanie w oknie. Zwraca wartość wybranej opcji albo null po anulowaniu.
+ * Okno samo się zamyka, gdy isValid() przestaje być prawdą.
+ */
+function ask({ title, text, options, isValid }) {
+  const dialog = $('ask-dialog');
+  $('ask-title').textContent = title;
+  $('ask-text').textContent = text;
+  return new Promise((resolve) => {
+    let answer = null;
+    const buttons = [...options, { label: 'Anuluj', value: null, className: 'quiet' }];
+    $('ask-options').replaceChildren(...buttons.map(({ label, value, className = '' }) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = className;
+      button.textContent = label;
+      button.addEventListener('click', () => {
+        answer = value;
+        dialog.close();
+      });
+      return button;
+    }));
+    dialog.addEventListener('close', () => {
+      isQuestionValid = null;
+      resolve(answer);
+    }, { once: true });
+    isQuestionValid = isValid;
+    dialog.showModal();
+  });
 }
 
 /**
@@ -190,37 +239,63 @@ function render() {
   $('offline').hidden = online || replaced || screen === 'loading';
   if (screen === 'lobby') renderLobby();
   if (screen === 'game') renderGame();
-  closeStaleColorDialog();
+  renderPlayersDialog(screen);
+  closeStaleDialogs(screen);
 }
 
-/** Wiersz z dwiema częściami: nick i dopisek. */
+const isHost = () => state !== null && state.hostId === state.playerId;
+
+/** Wiersz: nick, dopisek i przycisk usuwania, który widzi tylko host. */
 function playerListItem() {
   const item = document.createElement('li');
-  item.append(document.createElement('span'), document.createElement('span'));
+  const note = document.createElement('span');
+  const kick = document.createElement('button');
+  note.className = 'player-note';
+  kick.type = 'button';
+  kick.className = 'kick danger';
+  kick.textContent = 'Usuń';
+  kick.addEventListener('click', () => kickPlayer(item.dataset.key));
+  item.append(document.createElement('span'), note, kick);
   return item;
 }
 
-function renderLobby() {
-  const isHost = state.hostId === state.playerId;
-  $('lobby-code').textContent = state.code;
-  $('room-link').value = roomLink(state.code);
-  $('lobby-count').textContent = state.players.length;
-  syncChildren($('lobby-players'), state.players, playerListItem, (item, player) => {
-    const notes = [
+function updatePlayerItem(item, { id, nick }, note) {
+  const [name, noteElement, kick] = item.children;
+  name.textContent = nick;
+  noteElement.textContent = note;
+  // W wynikach mogą być osoby, których nie ma już w pokoju.
+  kick.hidden = !isHost() || id === state.playerId || !state.players.some((player) => player.id === id);
+  kick.disabled = !online || busy;
+  kick.setAttribute('aria-label', `Usuń gracza: ${nick}`);
+}
+
+function renderRoomPlayers(container) {
+  syncChildren(container, state.players, playerListItem, (item, player) => {
+    updatePlayerItem(item, player, [
       player.id === state.playerId && 'ty',
       player.id === state.hostId && 'host',
       !player.connected && 'brak połączenia',
-    ].filter(Boolean);
-    item.firstChild.textContent = player.nick;
-    item.lastChild.textContent = notes.join(' · ');
+    ].filter(Boolean).join(' · '));
   });
+}
+
+function renderPlayersDialog(screen) {
+  $('show-players').hidden = screen !== 'game' || !isHost();
+  if ($('players-dialog').open && !$('show-players').hidden) renderRoomPlayers($('players-list'));
+}
+
+function renderLobby() {
+  $('lobby-code').textContent = state.code;
+  $('room-link').value = roomLink(state.code);
+  $('lobby-count').textContent = state.players.length;
+  renderRoomPlayers($('lobby-players'));
 
   const enough = state.players.length >= 2;
-  $('start').hidden = !isHost;
+  $('start').hidden = !isHost();
   $('start').disabled = !online || busy || !enough;
   $('lobby-hint').textContent = !enough
     ? 'Potrzeba co najmniej 2 graczy.'
-    : isHost ? 'Możesz zaczynać.' : `Grę rozpocznie ${nickOf(state, state.hostId)}.`;
+    : isHost() ? 'Możesz zaczynać.' : `Grę rozpocznie ${nickOf(state, state.hostId)}.`;
 }
 
 function canArmUno() {
@@ -390,21 +465,19 @@ function renderResult(finished) {
   $('result').hidden = !finished;
   if (!finished) return;
   const { title, reason } = describeResult(state);
-  const isHost = state.hostId === state.playerId;
   const enough = state.players.length >= 2;
   $('result-title').textContent = title;
   $('result-reason').textContent = reason;
   const standings = state.game.players.toSorted((a, b) => a.cardCount - b.cardCount);
   syncChildren($('standings'), standings, playerListItem, (item, { id, nick, cardCount: count }) => {
-    item.firstChild.textContent = id === state.playerId ? `${nick} (ty)` : nick;
-    item.lastChild.textContent = cardCount(count);
+    updatePlayerItem(item, { id, nick: id === state.playerId ? `${nick} (ty)` : nick }, cardCount(count));
     item.classList.toggle('standings-winner', state.game.winnerIds.includes(id));
   });
-  $('again').hidden = !isHost;
+  $('again').hidden = !isHost();
   $('again').disabled = !online || busy || !enough;
   $('again-hint').textContent = !enough
     ? `W pokoju nie ma innych graczy. Kod pokoju: ${state.code}`
-    : isHost ? '' : `Kolejną partię rozpocznie ${nickOf(state, state.hostId)}.`;
+    : isHost() ? '' : `Kolejną partię rozpocznie ${nickOf(state, state.hostId)}.`;
 }
 
 // --- Akcje --------------------------------------------------------------
@@ -422,9 +495,24 @@ function playCard(cardId, color) {
   attemptMove(() => connection.request('game:play', { cardId, color, uno: unoArmed }));
 }
 
-function closeStaleColorDialog() {
+async function kickPlayer(targetId) {
+  const confirmed = await ask({
+    title: `Usunąć gracza ${nickOf(state, targetId)}?`,
+    text: state.phase === 'playing'
+      ? 'Karty tej osoby wrócą do talii, a do tej partii nie będzie mogła wrócić.'
+      : 'Ta osoba straci miejsce, ale z kodem pokoju może dołączyć ponownie.',
+    options: [{ label: 'Usuń', value: true, className: 'danger' }],
+    isValid: () => isHost() && state.players.some(({ id }) => id === targetId),
+  });
+  if (confirmed) await attemptMove(() => connection.request('room:kick', { targetId }));
+}
+
+function closeStaleDialogs(screen) {
   const stillPlayable = online && !replaced && state?.game?.playableCardIds.includes(wildCardId);
   if ($('color-dialog').open && !stillPlayable) $('color-dialog').close();
+  if ($('log-dialog').open && screen !== 'game') $('log-dialog').close();
+  if ($('players-dialog').open && $('show-players').hidden) $('players-dialog').close();
+  if ($('ask-dialog').open && (replaced || !state || !isQuestionValid?.())) $('ask-dialog').close();
 }
 
 function readNick() {
@@ -459,10 +547,7 @@ async function leaveRoom() {
   if (state.phase === 'playing' && !confirm('Wyjść z gry? Nie będzie można do niej wrócić.')) return;
   await attemptMove(async () => {
     await connection.leave();
-    queue.clear();
-    state = null;
-    clearMessages();
-    $('code').value = '';
+    leaveScreen();
   });
 }
 
@@ -484,6 +569,11 @@ $('share-link').hidden = !navigator.share;
 $('share-link').addEventListener('click', shareLink);
 $('show-log').addEventListener('click', () => $('log-dialog').showModal());
 $('log-close').addEventListener('click', () => $('log-dialog').close());
+$('show-players').addEventListener('click', () => {
+  $('players-dialog').showModal();
+  render();
+});
+$('players-close').addEventListener('click', () => $('players-dialog').close());
 $('start').addEventListener('click', () => attemptMove(() => connection.request('game:start')));
 $('again').addEventListener('click', () => attemptMove(() => connection.request('game:start')));
 $('draw').addEventListener('click', () => attemptMove(() => connection.request('game:draw')));

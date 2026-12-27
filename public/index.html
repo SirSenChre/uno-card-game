@@ -70,6 +70,7 @@
     <header class="top-bar">
       <button type="button" class="leave quiet">Wyjdź</button>
       <span>Pokój <strong id="game-code"></strong></span>
+      <button type="button" id="show-players" class="quiet" hidden>Gracze</button>
       <button type="button" id="show-log" class="quiet">Przebieg</button>
     </header>
 
@@ -149,6 +150,18 @@
     <h2 id="log-title">Przebieg gry</h2>
     <ol id="log" class="log"></ol>
     <button type="button" id="log-close">Zamknij</button>
+  </dialog>
+
+  <dialog id="players-dialog" aria-labelledby="players-title">
+    <h2 id="players-title">Gracze</h2>
+    <ul id="players-list" class="player-list"></ul>
+    <button type="button" id="players-close">Zamknij</button>
+  </dialog>
+
+  <dialog id="ask-dialog" aria-labelledby="ask-title" aria-describedby="ask-text">
+    <h2 id="ask-title"></h2>
+    <p id="ask-text"></p>
+    <div id="ask-options" class="stack"></div>
   </dialog>
 </body>
 </html>

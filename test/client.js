@@ -29,6 +29,7 @@ export async function startServer(t, options) {
 export class TestClient {
   updates = [];
   replaced = false;
+  kicked = false;
   #waiting = new Set();
 
   constructor(url) {
@@ -39,6 +40,10 @@ export class TestClient {
     });
     this.socket.on('session_replaced', () => {
       this.replaced = true;
+      this.#notify();
+    });
+    this.socket.on('kicked', () => {
+      this.kicked = true;
       this.#notify();
     });
   }

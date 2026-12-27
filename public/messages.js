@@ -37,6 +37,7 @@ export function describeEvent(event, state) {
   switch (event.type) {
     case 'player_joined': return `${who}: wejście do pokoju`;
     case 'player_left': return `${who}: wyjście z pokoju`;
+    case 'player_kicked': return `${who}: usunięcie przez hosta`;
     case 'player_disconnected': return `${who}: utrata połączenia`;
     case 'player_reconnected': return `${who}: powrót do gry`;
     case 'host_changed': return `${who}: nowy host`;

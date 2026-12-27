@@ -57,6 +57,7 @@ export class RequestError extends Error {
  *   onOnline()         połączono; jeśli było zapisane miejsce, już do niego wrócono
  *   onOffline()        połączenie zerwane, trwa ponowne łączenie
  *   onSeatLost(error)  zapisane miejsce już nie istnieje
+ *   onKicked()         host usunął nas z pokoju
  *   onReplaced()       miejsce przejęła inna karta lub urządzenie
  */
 export function connect(handlers) {
@@ -66,6 +67,10 @@ export function connect(handlers) {
   socket.on('disconnect', handlers.onOffline);
   socket.on('connect_error', handlers.onOffline);
   socket.on('session_replaced', handlers.onReplaced);
+  socket.on('kicked', () => {
+    forgetSeat();
+    handlers.onKicked();
+  });
   socket.on('connect', async () => {
     const session = loadSession();
     const code = linkedCode();
@@ -85,6 +90,11 @@ export function connect(handlers) {
     }
     handlers.onOnline();
   });
+
+  function forgetSeat() {
+    storage.remove(SESSION_KEY);
+    history.replaceState(null, '', '/');
+  }
 
   async function request(name, payload = {}) {
     // Bez tego Socket.IO wysłałby zaległe ruchy po odzyskaniu połączenia.
@@ -111,8 +121,7 @@ export function connect(handlers) {
     join: (code, nick) => enter('room:join', { code, nick }),
     async leave() {
       await request('room:leave');
-      storage.remove(SESSION_KEY);
-      history.replaceState(null, '', '/');
+      forgetSeat();
     },
     reconnect: () => socket.connect(),
   };

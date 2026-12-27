@@ -212,6 +212,72 @@ describe('tury', { concurrency: true }, () => {
   });
 });
 
+describe('usuwanie gracza', { concurrency: true }, () => {
+  test('tylko host może usuwać, i to nie siebie', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest, other] } = await openRoom(server, ['Ala', 'Olek', 'Ewa']);
+    await rejected(guest.send('room:kick', { targetId: other.seat.playerId }), 'host_only');
+    await rejected(host.send('room:kick', { targetId: host.seat.playerId }), 'cannot_kick_self');
+    for (const payload of [null, {}, { targetId: null }, { targetId: 'x' }, { targetId: {} }]) {
+      await rejected(host.send('room:kick', payload), 'player_not_found');
+    }
+    assert.equal(host.state.players.length, 3);
+  });
+
+  test('w poczekalni: usunięty traci sesję i token, ale może dołączyć od nowa', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest], code } = await openRoom(server, ['Ala', 'Olek']);
+    await host.ok('room:kick', { targetId: guest.seat.playerId });
+    await guest.until(({ kicked }) => kicked);
+    assert.deepEqual(host.state.players.map(({ nick }) => nick), ['Ala']);
+    assert.equal(host.events.at(-1).type, 'player_kicked');
+
+    const seen = guest.updates.length;
+    await rejected(guest.send('room:leave'), 'not_in_room');
+    await rejected(guest.send('room:resume', { code, token: guest.seat.token }), 'seat_not_found');
+    assert.equal(guest.updates.length, seen);
+    const seat = await guest.ok('room:join', { code, nick: 'Olek' });
+    assert.notEqual(seat.playerId, guest.seat.playerId);
+  });
+
+  test('w trakcie partii działa jak wyjście gracza, także gdy to jego tura', async (t) => {
+    const server = await startServer(t);
+    const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    const { clients: [host, guest, other], code, room } = opened;
+    room.game.turnIndex = 1;
+    await host.ok('room:kick', { targetId: guest.seat.playerId });
+    await guest.until(({ kicked }) => kicked);
+    assert.deepEqual(host.updates.at(-1).events.map(({ type }) => type),
+      ['player_kicked', 'cards_returned', 'turn_changed']);
+    assert.equal(room.game.players.length, 2);
+    await rejected(guest.send('game:draw'), 'not_in_room');
+    await rejected(guest.send('room:resume', { code, token: guest.seat.token }), 'seat_not_found');
+    await other.until(({ state }) => state.game.currentPlayerId === other.seat.playerId);
+    await other.ok('game:draw');
+  });
+
+  test('rozłączonego też można usunąć, a po partii zostają wyniki', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest], code } = await openGame(server, ['Ala', 'Olek']);
+    guest.disconnect();
+    await host.untilEvent('player_disconnected');
+    await host.ok('room:kick', { targetId: guest.seat.playerId });
+    assert.equal(host.state.phase, 'finished');
+    assert.deepEqual(host.state.game.winnerIds, [host.seat.playerId]);
+
+    const third = await server.connect();
+    await third.ok('room:join', { code, nick: 'Ewa' });
+    await host.ok('game:start');
+    const { game } = server.rooms.rooms.get(code);
+    game.removePlayer(third.state.playerId);
+    await host.ok('room:kick', { targetId: third.state.playerId });
+    assert.equal(host.state.phase, 'finished');
+    assert.equal(host.state.players.length, 1);
+    const back = await server.connect();
+    await rejected(back.send('room:resume', { code, token: guest.seat.token }), 'seat_not_found');
+  });
+});
+
 describe('limit czasu tury', { concurrency: true }, () => {
   const timeouts = (client) => client.events.filter(({ type }) => type === 'turn_timed_out');
 

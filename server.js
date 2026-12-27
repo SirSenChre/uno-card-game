@@ -46,6 +46,11 @@ function handleSocket(socket, rooms) {
       socket.emit('session_replaced');
       socket.disconnect();
     },
+    // Połączenie zostaje: usunięta osoba może wejść do innego pokoju.
+    kicked() {
+      session = null;
+      socket.emit('kicked');
+    },
   };
 
   /** Klient dostaje w odpowiedzi { ok: true, ... } albo { ok: false, code, message }. */
@@ -95,6 +100,8 @@ function handleSocket(socket, rooms) {
     session = null;
     room.leave(player);
   });
+
+  onSession('room:kick', ({ room, player }, { targetId }) => room.kick(player, targetId));
 
   onSession('game:start', ({ room, player }) => room.start(player));
   onMove('game:play', (game, id, { cardId, color, uno }) => game.playCard(id, cardId, { color, uno }));
