@@ -28,6 +28,7 @@ test('opisy zdarzeń', () => {
   assert.equal(describe({ type: 'uno_caught', playerId: 'b', catcherId: 'a' }), 'Olek: brak UNO, kara! (Ty – złapanie)');
   assert.equal(describe({ type: 'player_left', playerId: 'x', nick: 'Jan' }), 'Jan: wyjście z pokoju');
   assert.equal(describe({ type: 'player_kicked', playerId: 'x', nick: 'Jan' }), 'Jan: usunięcie przez hosta');
+  assert.equal(describe({ type: 'player_skipped', playerId: 'x', nick: 'Jan' }), 'Jan: nowa partia bez tej osoby');
   assert.equal(describe({ type: 'turn_changed', playerId: 'b' }), null);
 });
 

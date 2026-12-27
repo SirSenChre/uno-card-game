@@ -2,7 +2,7 @@
 // połączenie to obiekt { send(update), replaced(), kicked() } dostarczony przez serwer.
 
 import { randomBytes, randomInt } from 'node:crypto';
-import { GameError, MAX_PLAYERS, eventsFor, startGame } from './game.js';
+import { GameError, MAX_PLAYERS, MIN_PLAYERS, eventsFor, startGame } from './game.js';
 
 export const NICK_MAX_LENGTH = 16;
 export const CODE_LENGTH = 4;
@@ -266,18 +266,36 @@ class Room {
     this.#commit(events);
   }
 
-  /** Rozpoczyna pierwszą partię albo kolejną („Jeszcze raz”). */
-  start(player) {
+  /**
+   * Rozpoczyna pierwszą partię albo kolejną („Jeszcze raz”).
+   * skipIds: osoby, które host zgodził się pominąć. Tracą miejsce tylko te,
+   * które nadal są rozłączone, bo ktoś mógł w międzyczasie wrócić.
+   */
+  start(player, skipIds = []) {
     if (player.id !== this.hostId) {
       throw new GameError('host_only', 'Grę może rozpocząć tylko host.');
     }
     if (this.phase === 'playing') {
       throw new GameError('game_in_progress', 'Gra już trwa.');
     }
-    const { game, events } = startGame(this.players.map(({ id }) => id));
+    const skipped = Array.isArray(skipIds)
+      ? this.players.filter(({ id, connection }) => !connection && skipIds.includes(id))
+      : [];
+    const playing = this.players.filter((other) => !skipped.includes(other));
+    if (skipped.length > 0 && playing.length < MIN_PLAYERS) {
+      throw new GameError('not_enough_players',
+        `Bez nieobecnych zostałoby za mało osób. Potrzeba co najmniej ${MIN_PLAYERS}.`);
+    }
+
+    const { game, events } = startGame(playing.map(({ id }) => id));
+    for (const { seatCountdown } of skipped) seatCountdown.cancel();
+    this.players = playing;
     this.game = game;
-    this.nicks = new Map(this.players.map(({ id, nick }) => [id, nick]));
-    this.#commit(events);
+    this.nicks = new Map(playing.map(({ id, nick }) => [id, nick]));
+    this.#commit([
+      ...skipped.map(({ id, nick }) => ({ type: 'player_skipped', playerId: id, nick })),
+      ...events,
+    ]);
   }
 
   /** action(game) wykonuje ruch i zwraca zdarzenia. */

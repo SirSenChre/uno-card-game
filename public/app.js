@@ -495,6 +495,25 @@ function playCard(cardId, color) {
   attemptMove(() => connection.request('game:play', { cardId, color, uno: unoArmed }));
 }
 
+/** Pyta o rozłączonych, zanim zacznie partię. */
+async function startGame() {
+  const absent = state.players.filter(({ connected }) => !connected);
+  let skipIds = [];
+  if (absent.length > 0) {
+    skipIds = await ask({
+      title: absent.length === 1 ? 'Pominąć nieobecną osobę?' : 'Pominąć nieobecne osoby?',
+      text: `Brak połączenia: ${absent.map(({ nick }) => nick).join(', ')}. `
+        + 'Pominięci stracą miejsce w pokoju. Jeśli zostaną w grze, serwer będzie za nich dobierał i pasował.',
+      options: [
+        { label: 'Zagraj bez nich', value: absent.map(({ id }) => id), className: 'primary' },
+        { label: 'Zagraj ze wszystkimi', value: [] },
+      ],
+      isValid: () => isHost() && state.phase !== 'playing',
+    });
+  }
+  if (skipIds) await attemptMove(() => connection.request('game:start', { skipIds }));
+}
+
 async function kickPlayer(targetId) {
   const confirmed = await ask({
     title: `Usunąć gracza ${nickOf(state, targetId)}?`,
@@ -574,8 +593,8 @@ $('show-players').addEventListener('click', () => {
   render();
 });
 $('players-close').addEventListener('click', () => $('players-dialog').close());
-$('start').addEventListener('click', () => attemptMove(() => connection.request('game:start')));
-$('again').addEventListener('click', () => attemptMove(() => connection.request('game:start')));
+$('start').addEventListener('click', startGame);
+$('again').addEventListener('click', startGame);
 $('draw').addEventListener('click', () => attemptMove(() => connection.request('game:draw')));
 $('draw-pile').addEventListener('click', () => attemptMove(() => connection.request('game:draw')));
 $('pass').addEventListener('click', () => attemptMove(() => connection.request('game:pass')));

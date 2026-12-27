@@ -278,6 +278,77 @@ describe('usuwanie gracza', { concurrency: true }, () => {
   });
 });
 
+describe('nowa partia bez nieobecnych', { concurrency: true }, () => {
+  async function openWithAbsent(server) {
+    const opened = await openRoom(server, ['Ala', 'Olek', 'Ewa']);
+    const [host, , absent] = opened.clients;
+    absent.disconnect();
+    await host.untilEvent('player_disconnected');
+    return { ...opened, host, guest: opened.clients[1], absent };
+  }
+  const nicks = (players) => players.map(({ nick }) => nick);
+
+  test('pominięci tracą miejsce, a reszta gra', async (t) => {
+    const server = await startServer(t, { seatTimeoutMs: 300 });
+    const { host, guest, absent, code, room } = await openWithAbsent(server);
+    await host.ok('game:start', { skipIds: [absent.seat.playerId] });
+    await guest.until(({ state }) => state.phase === 'playing');
+    assert.deepEqual(nicks(guest.state.players), ['Ala', 'Olek']);
+    assert.deepEqual(nicks(guest.state.game.players), ['Ala', 'Olek']);
+    assert.deepEqual(guest.updates.at(-1).events.slice(0, 2).map(({ type }) => type),
+      ['player_skipped', 'game_started']);
+
+    const back = await server.connect();
+    await rejected(back.send('room:resume', { code, token: absent.seat.token }), 'seat_not_found');
+    // Po partii pokój działa dalej, bo nie zostało w nim żadne miejsce spoza gry.
+    await guest.ok('room:leave');
+    await host.until(({ state }) => state.phase === 'finished');
+    await sleep(350);
+    assert.deepEqual(room.players.map(({ nick }) => nick), ['Ala']);
+  });
+
+  test('działa też przy „Jeszcze raz”', async (t) => {
+    const server = await startServer(t);
+    const { clients: [host, guest, third], room } = await openGame(server, ['Ala', 'Olek', 'Ewa']);
+    guest.disconnect();
+    await host.untilEvent('player_disconnected');
+    room.game.currentPlayer.hand = [createDeck().find(({ value }) => value === 'wild')];
+    room.play((game) => game.playCard(game.currentPlayer.id, game.currentPlayer.hand[0].id, { color: 'red' }));
+    await host.ok('game:start', { skipIds: [guest.seat.playerId] });
+    await third.until(({ state }) => state.phase === 'playing');
+    assert.deepEqual(nicks(third.state.game.players), ['Ala', 'Ewa']);
+  });
+
+  test('gdy zostałaby 1 osoba, serwer odmawia i niczego nie zmienia', async (t) => {
+    const server = await startServer(t);
+    const { host, guest, absent, code } = await openWithAbsent(server);
+    guest.disconnect();
+    await host.until(({ state }) => state.players.filter(({ connected }) => !connected).length === 2);
+    const before = host.updates.length;
+    const skipIds = [guest.seat.playerId, absent.seat.playerId];
+    await rejected(host.send('game:start', { skipIds }), 'not_enough_players');
+    assert.equal(host.updates.length, before);
+    assert.equal(host.state.phase, 'lobby');
+    const back = await server.connect();
+    await back.ok('room:resume', { code, token: guest.seat.token });
+  });
+
+  test('nie pomija obecnych ani nieobecnych, o których host nie został zapytany', async (t) => {
+    const server = await startServer(t);
+    const { host, guest, room } = await openWithAbsent(server);
+    await rejected(guest.send('game:start', { skipIds: [] }), 'host_only');
+    await host.ok('game:start', { skipIds: [guest.seat.playerId, host.seat.playerId, 'x', null] });
+    assert.deepEqual(room.game.players.length, 3);
+  });
+
+  test('błędna lista skipIds oznacza grę ze wszystkimi', async (t) => {
+    const server = await startServer(t);
+    const { host, room } = await openWithAbsent(server);
+    await host.ok('game:start', { skipIds: 'x' });
+    assert.equal(room.game.players.length, 3);
+  });
+});
+
 describe('limit czasu tury', { concurrency: true }, () => {
   const timeouts = (client) => client.events.filter(({ type }) => type === 'turn_timed_out');
 

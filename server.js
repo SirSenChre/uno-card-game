@@ -103,7 +103,7 @@ function handleSocket(socket, rooms) {
 
   onSession('room:kick', ({ room, player }, { targetId }) => room.kick(player, targetId));
 
-  onSession('game:start', ({ room, player }) => room.start(player));
+  onSession('game:start', ({ room, player }, { skipIds }) => room.start(player, skipIds));
   onMove('game:play', (game, id, { cardId, color, uno }) => game.playCard(id, cardId, { color, uno }));
   onMove('game:draw', (game, id) => game.drawCard(id));
   onMove('game:pass', (game, id) => game.pass(id));
