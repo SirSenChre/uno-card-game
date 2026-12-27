@@ -821,6 +821,26 @@ describe('powrót do gry', { concurrency: true }, () => {
     assert.equal(server.rooms.rooms.has(code), false);
   });
 
+  test('pusty pokój bez trwającej partii znika szybciej, a powrót go ratuje', async (t) => {
+    assert.equal(DEFAULT_OPTIONS.roomTimeoutMs, 30 * 60_000);
+    assert.equal(DEFAULT_OPTIONS.idleRoomTimeoutMs, 5 * 60_000);
+    const server = await startServer(t, { idleRoomTimeoutMs: 300 });
+    const { rooms } = server.rooms;
+    const lobby = await openRoom(server, ['Ala']);
+    const playing = await openGame(server, ['Ewa', 'Jan']);
+    const finished = await openGame(server, ['Iza', 'Leon']);
+    await finished.clients[1].ok('room:leave');
+    const saved = await openRoom(server, ['Olek']);
+    [lobby, playing, finished, saved]
+      .forEach(({ clients }) => clients.forEach((client) => client.disconnect()));
+    await sleep(100);
+    const back = await server.connect();
+    await back.ok('room:resume', { code: saved.code, token: saved.clients[0].seat.token });
+    await sleep(400);
+    assert.deepEqual([lobby, playing, finished, saved].map(({ code }) => rooms.has(code)),
+      [false, true, false, true]);
+  });
+
   test('w poczekalni rozłączony gracz traci miejsce po limicie czasu', async (t) => {
     const server = await startServer(t, { seatTimeoutMs: 60 });
     const { clients: [host, guest] } = await openRoom(server, ['Ala', 'Olek']);
@@ -841,7 +861,8 @@ describe('powrót do gry', { concurrency: true }, () => {
 });
 
 test('pełna partia 3 klientów: zgodne stany, bez wycieku kart i tokenów', async (t) => {
-  const server = await startServer(t);
+  // Ruchy idą jeden za drugim bez przerw, więc zwykły limit żądań by je zatrzymał.
+  const server = await startServer(t, { requestsPerSecond: 10_000 });
   const opened = await openGame(server, ['Ala', 'Olek', 'Ewa']);
   const { clients, room } = opened;
 

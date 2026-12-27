@@ -4,11 +4,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import express from 'express';
 import { Server } from 'socket.io';
 import { GameError } from './game.js';
+import {
+  ActiveCounter, DEFAULT_LIMITS, RequestBucket, WindowCounter, clientAddress, tooManyRequests,
+} from './limits.js';
 import { RoomManager } from './rooms.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('./public', import.meta.url));
 
-export function createGameServer(roomOptions) {
+/** options: pola DEFAULT_OPTIONS z rooms.js i DEFAULT_LIMITS z limits.js. */
+export function createGameServer(options = {}) {
+  const limits = { ...DEFAULT_LIMITS, ...options };
   const app = express();
   app.disable('x-powered-by');
   // Grafiki się nie zmieniają, a animacje często pokazują te same karty.
@@ -21,9 +26,32 @@ export function createGameServer(roomOptions) {
     pingInterval: 10_000,
     pingTimeout: 10_000,
     maxHttpBufferSize: 10_000,
+    // Odmowa na tym etapie sprawia, że klient sam ponawia połączenie co kilka sekund.
+    allowRequest: (request, callback) => {
+      const allowed = !connections.isFull(clientAddress(request));
+      callback(allowed ? null : 'too_many_requests', allowed);
+    },
   });
-  const rooms = new RoomManager(roomOptions);
-  io.on('connection', (socket) => handleSocket(socket, rooms));
+  const connections = new ActiveCounter(limits.maxConnectionsPerAddress);
+  io.engine.on('connection', (transportSocket) => {
+    const address = clientAddress(transportSocket.request);
+    // Kilka połączeń naraz mogło przejść allowRequest, zanim zostały policzone.
+    if (connections.isFull(address)) {
+      transportSocket.close(true);
+      return;
+    }
+    connections.add(address);
+    transportSocket.once('close', () => connections.remove(address));
+  });
+
+  const rooms = new RoomManager(options);
+  const context = {
+    rooms,
+    limits,
+    failedEntries: new WindowCounter(limits.maxFailedEntries, limits.failedEntriesWindowMs),
+    newRooms: new WindowCounter(limits.maxNewRooms, limits.newRoomsWindowMs),
+  };
+  io.on('connection', (socket) => handleSocket(socket, context));
 
   return {
     httpServer,
@@ -35,7 +63,9 @@ export function createGameServer(roomOptions) {
   };
 }
 
-function handleSocket(socket, rooms) {
+function handleSocket(socket, { rooms, limits, failedEntries, newRooms }) {
+  const address = clientAddress(socket.request);
+  const requests = new RequestBucket(limits);
   // Miejsce zajmowane przez to połączenie: { room, player } albo null.
   let session = null;
 
@@ -59,6 +89,7 @@ function handleSocket(socket, rooms) {
       const reply = typeof args.at(-1) === 'function' ? args.pop() : () => {};
       const payload = args[0] !== null && typeof args[0] === 'object' ? args[0] : {};
       try {
+        if (!requests.take()) throw tooManyRequests();
         reply({ ok: true, ...handler(payload) });
       } catch (error) {
         if (error instanceof GameError) {
@@ -84,6 +115,30 @@ function handleSocket(socket, rooms) {
     });
   }
 
+  /**
+   * Liczy próby wejścia do nieistniejących pokoi. Po wyczerpaniu limitu odpowiedź
+   * nie zdradza, czy pokój istnieje. Kto ma ważny token, wraca mimo limitu, bo
+   * niczego nie zgaduje, a limit mógł wyczerpać ktoś inny z tego samego adresu.
+   */
+  function countFailures(enter, { hasToken }) {
+    const blocked = failedEntries.isFull(address);
+    if (blocked && !hasToken) throw tooManyRequests();
+    try {
+      return enter();
+    } catch (error) {
+      if (blocked && error instanceof GameError) throw tooManyRequests();
+      if (error.code === 'room_not_found') failedEntries.add(address);
+      throw error;
+    }
+  }
+
+  function createRoom({ nick, attemptId }) {
+    if (newRooms.isFull(address)) throw tooManyRequests();
+    const created = rooms.create(nick, connection, attemptId);
+    newRooms.add(address);
+    return created;
+  }
+
   function onSession(name, handler) {
     on(name, (payload) => {
       if (!session) throw new GameError('not_in_room', 'Nie jesteś w żadnym pokoju.');
@@ -98,12 +153,14 @@ function handleSocket(socket, rooms) {
   }
 
   onEnter('room:create',
-    ({ nick, attemptId }) => rooms.create(nick, connection, attemptId),
+    createRoom,
     ({ attemptId }) => rooms.findAttempt('create', attemptId));
   onEnter('room:join',
-    ({ code, nick, attemptId }) => rooms.join(code, nick, connection, attemptId),
+    ({ code, nick, attemptId }) => countFailures(
+      () => rooms.join(code, nick, connection, attemptId), { hasToken: false }),
     ({ code, attemptId }) => rooms.findAttempt('join', attemptId, code));
-  onEnter('room:resume', ({ code, token }) => rooms.resume(code, token, connection));
+  onEnter('room:resume', ({ code, token }) => countFailures(
+    () => rooms.resume(code, token, connection), { hasToken: true }));
   onSession('room:leave', ({ room, player }) => {
     session = null;
     room.leave(player);

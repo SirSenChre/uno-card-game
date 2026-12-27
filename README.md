@@ -54,11 +54,13 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 
 - `server.js` – serwer HTTP i Socket.IO
 - `rooms.js` – pokoje, tokeny, host i limity czasu
+- `limits.js` – limity żądań, prób i połączeń
 - `game.js` – zasady gry, bez sieci
 - `public/` – pliki dla przeglądarki
 - `public/index.html`, `public/app.js` – ekrany gry
 - `public/connection.js` – połączenie z serwerem i powrót do gry
 - `public/seat-attempt.js` – ponawianie wejścia do pokoju po zgubionej odpowiedzi
+- `public/retry.js` – ponawianie po odmowie z powodu limitu
 - `public/update-queue.js` – kolejka aktualizacji i pomijanie animacji
 - `public/animations.js` – kolejność animacji dla zdarzeń z serwera
 - `public/stage.js` – uruchamianie i przerywanie animacji
@@ -103,7 +105,7 @@ Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: 
 - **Dłuższa nieobecność:** po dwóch kolejnych turach pominiętych z powodu rozłączenia limit spada do 5 s. Powrót do gry zeruje ten licznik.
 - **Wykrycie rozłączenia:** zamknięcie strony widać od razu. Nagła utrata zasięgu wychodzi na jaw po najwyżej ok. 20 s i dopiero wtedy rusza 30 s.
 - **Rozłączenie poza partią:** po 2 minutach miejsce przepada, jeśli w pokoju jest ktoś inny. Dzięki temu nieobecne osoby nie blokują następnej partii.
-- **Nikogo w pokoju:** partia i zegar tury stoją, a po czyimś powrocie zegar rusza z pozostałym czasem. Po 30 minutach pokój znika.
+- **Nikogo w pokoju:** partia i zegar tury stoją, a po czyimś powrocie zegar rusza z pozostałym czasem. Po 30 minutach pokój znika. Jeśli partia nie trwa, znika po 5 minutach. Krócej nie można, bo telefon może zerwać połączenie, gdy host przełącza się do komunikatora, żeby wysłać link.
 - **Wyjście w trakcie partii:** jest ostateczne. Karty gracza trafiają na spód talii, a ostatnia pozostała osoba wygrywa.
 - **Usuwanie gracza:** host może usunąć każdego oprócz siebie, w poczekalni, w trakcie partii i po niej. W trakcie partii działa to jak wyjście gracza. Stary token przestaje działać, ale usunięta osoba może dołączyć od nowa, jeśli zna kod, bo to nie jest blokada.
 - **Nowa partia bez nieobecnych:** host jest pytany, czy pominąć rozłączone osoby. Pominięte tracą miejsce w pokoju. Serwer pomija tylko osoby, o które host został zapytany i które nadal są rozłączone. Muszą zostać co najmniej 2 osoby.
@@ -115,9 +117,17 @@ Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: 
 - **Jedno połączenie na miejsce:** otwarcie gry z tym samym tokenem w drugim miejscu rozłącza pierwsze.
 - **Restart serwera:** usuwa wszystkie pokoje, bo stan jest tylko w pamięci.
 
+### Limity
+
+- **Na połączenie:** seria do 20 żądań, a potem 10 na sekundę. Zwykła gra w to nie trafia.
+- **Na adres IP:** najwyżej 20 prób wejścia do nieistniejącego pokoju na minutę, 10 nowych pokoi na 10 minut i 40 jednoczesnych połączeń. Udane wejścia i powroty nie zużywają limitu prób, bo cały dom ma zwykle jeden adres.
+- **Po wyczerpaniu limitu prób:** serwer odmawia każdego dołączenia z tego adresu, żeby nie zdradzać, które kody istnieją. Powrót z ważnym tokenem nadal działa.
+- **Adres gracza:** przez tunel wszystkie połączenia przychodzą z localhost, a prawdziwy adres jest w nagłówku `CF-Connecting-IP`. Serwer wierzy mu tylko wtedy, gdy połączenie przychodzi z localhost. Adresy IPv6 są grupowane po /64.
+- **Po odmowie:** gdy limit zatrzyma powrót do gry, klient zachowuje zapisane miejsce i ponawia próbę co 2–15 s. Odmowa połączenia (HTTP 403 z tekstem `too_many_requests`) też jest ponawiana.
+
 ### Protokół Socket.IO
 
-Każde żądanie dostaje odpowiedź `{ ok: true, ... }` albo `{ ok: false, code, message }`.
+Każde żądanie dostaje odpowiedź `{ ok: true, ... }` albo `{ ok: false, code, message }`. Po przekroczeniu limitu `code` to `too_many_requests`.
 
 | Żądanie | Dane |
 | --- | --- |

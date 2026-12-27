@@ -15,11 +15,17 @@ export async function startServer(t, options) {
     clients.forEach((client) => client.disconnect());
     await server.close();
   });
+  /** Klient bez czekania na połączenie. address: adres podany przez cloudflared. */
+  const open = (address) => {
+    const client = new TestClient(url, address && { 'CF-Connecting-IP': address });
+    clients.push(client);
+    return client;
+  };
   return {
     rooms: server.rooms,
-    async connect() {
-      const client = new TestClient(url);
-      clients.push(client);
+    open,
+    async connect(address) {
+      const client = open(address);
       await once(client.socket, 'connect');
       return client;
     },
@@ -32,8 +38,10 @@ export class TestClient {
   kicked = false;
   #waiting = new Set();
 
-  constructor(url) {
-    this.socket = io(url, { transports: ['websocket'], forceNew: true, reconnection: false });
+  constructor(url, extraHeaders) {
+    this.socket = io(url, {
+      transports: ['websocket'], forceNew: true, reconnection: false, extraHeaders,
+    });
     this.socket.on('update', (update) => {
       this.updates.push(update);
       this.#notify();

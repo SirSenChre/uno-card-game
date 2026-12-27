@@ -1,6 +1,7 @@
 // Połączenie z serwerem i miejsce w pokoju zapamiętane w localStorage.
 
 import { io } from '/socket.io/socket.io.esm.min.js';
+import { retryWhenLimited } from './retry.js';
 import { SeatAttempt } from './seat-attempt.js';
 
 const SESSION_KEY = 'uno-session';
@@ -57,7 +58,8 @@ export class RequestError extends Error {
  * handlers:
  *   onUpdate(update)   nowy stan i zdarzenia
  *   onOnline()         połączono; jeśli było zapisane miejsce, już do niego wrócono
- *   onOffline()        połączenie zerwane, trwa ponowne łączenie
+ *   onOffline(limited) połączenie zerwane, trwa ponowne łączenie; limited: serwer
+ *                      odmawia, bo z tego adresu jest za dużo połączeń
  *   onSeatLost(error)  zapisane miejsce już nie istnieje albo nie udała się
  *                      ponowiona próba wejścia do pokoju
  *   onKicked()         host usunął nas z pokoju
@@ -68,8 +70,10 @@ export function connect(handlers) {
   const attempt = new SeatAttempt(request, () => socket.connected);
 
   socket.on('update', handlers.onUpdate);
-  socket.on('disconnect', handlers.onOffline);
-  socket.on('connect_error', handlers.onOffline);
+  socket.on('disconnect', () => handlers.onOffline(false));
+  socket.on('connect_error', (error) => {
+    handlers.onOffline(Boolean(error.context?.responseText?.includes('too_many_requests')));
+  });
   socket.on('session_replaced', handlers.onReplaced);
   socket.on('kicked', () => {
     attempt.reset();
@@ -77,18 +81,24 @@ export function connect(handlers) {
     handlers.onKicked();
   });
   socket.on('connect', async () => {
+    const { id } = socket;
+    const isCurrent = () => socket.id === id;
     try {
-      // Odpowiedź na wejście do pokoju zginęła: miejsce mogło już powstać.
-      if (attempt.isUnanswered) await remember(attempt.repeat());
-      else await resume();
+      // Przy zbyt wielu żądaniach czekamy: miejsce zostaje zapisane.
+      await retryWhenLimited(
+        // Odpowiedź na wejście do pokoju zginęła: miejsce mogło już powstać.
+        () => (attempt.isUnanswered ? remember(attempt.repeat()) : resume()),
+        isCurrent,
+      );
     } catch (error) {
-      if (NO_ANSWER_CODES.includes(error.code)) {
-        reconnect();
+      if (NO_ANSWER_CODES.includes(error.code) || error.code === 'too_many_requests') {
+        // Jeśli jest już nowe połączenie, ono samo wróci na miejsce.
+        if (isCurrent()) reconnect();
         return;
       }
       handlers.onSeatLost(error);
     }
-    handlers.onOnline();
+    if (isCurrent()) handlers.onOnline();
   });
 
   /** Wraca na zapisane miejsce, jeśli jest. */

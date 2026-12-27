@@ -47,6 +47,16 @@ test('po zerwaniu połączenia próbę można ponowić z tym samym identyfikator
   assert.equal(attempt.isUnanswered, false);
 });
 
+test('odmowa z powodu limitu nie kasuje niewiadomej, a zmiana danych tak', async () => {
+  const { attempt, ids } = setup(['no_reply', 'too_many_requests', 'too_many_requests'], { connected: false });
+  await assert.rejects(attempt.enter(...JOIN), { code: 'no_reply' });
+  await assert.rejects(attempt.repeat(), { code: 'too_many_requests' });
+  assert.equal(attempt.isUnanswered, true);
+  assert.equal(new Set(ids()).size, 1);
+  await assert.rejects(attempt.enter('room:join', { code: 'ABCD', nick: 'Ola' }), { code: 'too_many_requests' });
+  assert.equal(attempt.isUnanswered, false);
+});
+
 test('zmiana nicku, kodu lub rodzaju próby daje nowy identyfikator, błąd serwera nie', async () => {
   const { attempt, ids } = setup(Array(5).fill('nick_taken'));
   for (const [name, payload] of [

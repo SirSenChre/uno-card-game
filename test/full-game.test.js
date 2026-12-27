@@ -130,7 +130,8 @@ class Player {
 }
 
 async function openTable(t) {
-  const server = await startServer(t, { turnTimeoutMs: TURN_TIMEOUT_MS });
+  // Boty grają bez przerw, dużo szybciej niż ludzie, więc limit żądań by je zatrzymał.
+  const server = await startServer(t, { turnTimeoutMs: TURN_TIMEOUT_MS, requestsPerSecond: 10_000 });
   const players = NICKS.map((nick) => new Player(server, nick));
   const [host, ...guests] = players;
   await host.enter('room:create', { nick: host.nick });

@@ -5,6 +5,8 @@
 // Identyfikator działa jak hasło do miejsca: nie wolno go nikomu pokazywać.
 
 const SENDS_PER_TRY = 2;
+// Serwer nie sprawdził próby, więc wcześniejsza niewiadoma zostaje.
+const NOT_CHECKED_CODES = ['offline', 'too_many_requests'];
 
 /** 128 losowych bitów. randomUUID nie działa po zwykłym HTTP w sieci lokalnej. */
 function randomId() {
@@ -36,6 +38,8 @@ export class SeatAttempt {
     if (key !== this.#key) {
       this.#key = key;
       this.#id = randomId();
+      // Bez starego identyfikatora tamtej próby nie da się już ponowić.
+      this.#unanswered = null;
     }
 
     for (let sends = 1; ; sends += 1) {
@@ -46,8 +50,7 @@ export class SeatAttempt {
       } catch (error) {
         const noReply = error.code === 'no_reply';
         if (noReply) this.#unanswered = [name, payload];
-        // „offline” znaczy, że nic nie wysłano, więc wcześniejsza niewiadoma zostaje.
-        else if (error.code !== 'offline') this.#unanswered = null;
+        else if (!NOT_CHECKED_CODES.includes(error.code)) this.#unanswered = null;
         if (!noReply || sends === SENDS_PER_TRY || !this.#isConnected()) throw error;
       }
     }

@@ -21,8 +21,11 @@ export const DEFAULT_OPTIONS = {
   missedTurnsForShortTimeout: 2,
   // Po tym czasie rozłączony gracz traci miejsce, ale tylko poza trwającą partią.
   seatTimeoutMs: 2 * 60_000,
-  // Po tym czasie znika pokój, w którym nikt nie jest połączony.
+  // Po tym czasie znika pokój, w którym nikt nie jest połączony, a trwa partia.
   roomTimeoutMs: 30 * 60_000,
+  // To samo bez trwającej partii. Musi wystarczyć na wysłanie linku z komunikatora,
+  // bo telefon może wtedy zerwać połączenie.
+  idleRoomTimeoutMs: 5 * 60_000,
   // Po tylu przepuszczonych turach z rzędu host traci rolę.
   idleTurnsForHostChange: 2,
   // Tyle ma host po partii, żeby cokolwiek zrobić, zanim rola przejdzie dalej.
@@ -51,14 +54,15 @@ class Countdown {
     this.action = action;
   }
 
-  update(active) {
+  /** ms: inny czas niż domyślny; liczy się tylko w chwili startu. */
+  update(active, ms = this.ms) {
     if (!active) {
       this.cancel();
     } else if (this.#timer === null) {
       this.#timer = setTimeout(() => {
         this.#timer = null;
         this.action();
-      }, this.ms);
+      }, ms);
     }
   }
 
@@ -470,7 +474,8 @@ class Room {
     // Gdy nie ma nikogo, nikt nie czeka: partia i zegar stoją do czyjegoś powrotu.
     this.#turnClock.update(playing && anyoneHere,
       playing ? this.#absentLimitMs(this.#currentPlayer()) : null);
-    this.#roomCountdown.update(!anyoneHere);
+    this.#roomCountdown.update(!anyoneHere,
+      playing ? this.#options.roomTimeoutMs : this.#options.idleRoomTimeoutMs);
     this.#hostCountdown.update(!playing && anyoneHere && this.#hasPlayed);
     for (const player of this.players) {
       player.seatCountdown.update(!playing && anyoneHere && !player.connection);

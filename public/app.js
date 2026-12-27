@@ -27,6 +27,8 @@ const screens = ['loading', 'home', 'lobby', 'game', 'replaced'];
 // Stan pokazany na ekranie. W trakcie animacji może być o krok za serwerem.
 let state = null;
 let online = false;
+// Serwer odmawia połączenia, bo z tej sieci jest ich za dużo.
+let limited = false;
 let replaced = false;
 // Ruch wysłany, czekamy na odpowiedź: blokuje podwójne kliknięcia.
 let busy = false;
@@ -66,9 +68,10 @@ const connection = connect({
     online = true;
     render();
   },
-  onOffline() {
+  onOffline(isLimited) {
     queue.flush();
     online = false;
+    limited = isLimited;
     render();
   },
   onSeatLost(error) {
@@ -236,7 +239,10 @@ function currentScreen() {
 function render() {
   const screen = currentScreen();
   for (const name of screens) $(`screen-${name}`).hidden = name !== screen;
-  $('offline').hidden = online || replaced || screen === 'loading';
+  $('offline').hidden = online || replaced || (screen === 'loading' && !limited);
+  $('offline').textContent = limited
+    ? 'Za dużo połączeń z tej sieci. Próbuję dalej…'
+    : 'Brak połączenia. Łączę ponownie…';
   if (screen === 'lobby') renderLobby();
   if (screen === 'game') renderGame();
   renderPlayersDialog(screen);
