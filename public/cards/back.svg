@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 410 585" width="410" height="585">
+  <defs>
+    <clipPath id="face"><rect x="26" y="37" width="358" height="511" rx="26"/></clipPath>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <circle cx="11" cy="11" r="2.5" fill="#fff" opacity=".13"/>
+    </pattern>
+  </defs>
+  <rect width="410" height="585" fill="#fff"/>
+  <g clip-path="url(#face)">
+    <rect x="26" y="37" width="358" height="511" fill="#17171c"/>
+    <rect x="26" y="37" width="358" height="511" fill="url(#dots)"/>
+    <g transform="translate(205 292.5) rotate(30)">
+      <ellipse rx="150" ry="222" fill="#fff"/>
+      <ellipse rx="138" ry="210" fill="#d40000"/>
+    </g>
+    <g transform="translate(205 292.5) rotate(-18)" font-family="Georgia, 'Times New Roman', serif"
+       font-size="118" font-weight="bold" text-anchor="middle">
+      <text x="6" y="46" textLength="270" lengthAdjust="spacingAndGlyphs" fill="#000">UNO</text>
+      <text y="40" textLength="270" lengthAdjust="spacingAndGlyphs" fill="#ffcc00"
+            stroke="#000" stroke-width="4" paint-order="stroke">UNO</text>
+    </g>
+    <g id="corner">
+      <circle cx="54" cy="65" r="7" fill="#d40000"/><circle cx="72" cy="65" r="7" fill="#ffcc00"/>
+      <circle cx="54" cy="83" r="7" fill="#2ca05a"/><circle cx="72" cy="83" r="7" fill="#2a7fff"/>
+    </g>
+    <use href="#corner" transform="rotate(180 205 292.5)"/>
+  </g>
+</svg>
