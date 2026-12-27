@@ -1,10 +1,13 @@
 // Interfejs gry. Pokazuje stan z serwera i wysyła ruchy; sam nie zna zasad.
 
 import {
-  CARD_BACK_IMAGE, COLORS, COLOR_LABELS, COLOR_VALUES, WILD_VALUES, cardImage, cardLabel,
+  CARD_BACK_IMAGE, COLORS, COLOR_LABELS, COLOR_VALUES, WILD_VALUES,
+  allCardFaces, cardImage, cardLabel,
 } from './cards.js';
 import { connect, linkedCode, roomLink, savedNick } from './connection.js';
+import { Flights } from './flights.js';
 import { cardCount, describeEvent, describeResult, nickOf } from './messages.js';
+import { UpdateQueue } from './update-queue.js';
 
 const LOG_LIMIT = 50;
 const FEED_LINES = 2;
@@ -18,6 +21,7 @@ const VALUE_ORDER = [...COLOR_VALUES, ...WILD_VALUES];
 const $ = (id) => document.getElementById(id);
 const screens = ['loading', 'home', 'lobby', 'game', 'replaced'];
 
+// Stan pokazany na ekranie. W trakcie animacji może być o krok za serwerem.
 let state = null;
 let online = false;
 let replaced = false;
@@ -28,12 +32,26 @@ let unoArmed = false;
 // Joker czekający na wybór koloru.
 let wildCardId = null;
 let toastTimer;
+let preloadedImages = null;
+
+const flights = new Flights($('flight-layer'));
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+const queue = new UpdateQueue({
+  canAnimate: () => !document.hidden && !reducedMotion.matches,
+  async animate(update) {
+    const before = Flights.snapshot(state);
+    showUpdates([update]);
+    await flights.play(update.events, update.state, before);
+  },
+  show: showUpdates,
+  stop: () => flights.stop(),
+});
 
 const connection = connect({
   onUpdate(update) {
-    state = update.state;
     replaced = false;
-    logEvents(update.events);
+    queue.push(update);
     render();
   },
   onOnline() {
@@ -41,20 +59,41 @@ const connection = connect({
     render();
   },
   onOffline() {
+    queue.flush();
     online = false;
     render();
   },
   onSeatLost(error) {
+    queue.clear();
     state = null;
     showToast(error.message);
   },
   onReplaced() {
+    queue.clear();
     replaced = true;
     render();
   },
 });
 
 // --- Pomocnicze ---------------------------------------------------------
+
+function showUpdates(updates) {
+  for (const update of updates) {
+    state = update.state;
+    logEvents(update.events);
+  }
+  render();
+  preloadImages();
+}
+
+/** Wczytuje karty zawczasu, żeby w locie nie były puste. */
+function preloadImages() {
+  preloadedImages ??= allCardFaces().map((card) => {
+    const image = new Image();
+    image.src = cardImage(card);
+    return image;
+  });
+}
 
 function showToast(message) {
   $('toast').textContent = message;
@@ -77,6 +116,8 @@ async function attempt(action) {
 async function attemptMove(action) {
   if (busy) return;
   busy = true;
+  // Gracz nie czeka na koniec animacji, żeby zobaczyć skutek swojego ruchu.
+  flights.stop();
   render();
   await attempt(action);
   busy = false;
@@ -184,7 +225,7 @@ function canArmUno() {
 function renderGame() {
   const { game, playerId } = state;
   const { topCard, currentColor, direction } = game;
-  const canAct = online && !busy;
+  const canAct = online && !busy && !queue.isBehind;
   const finished = state.phase === 'finished';
   const myTurn = game.currentPlayerId === playerId;
 
@@ -400,6 +441,7 @@ async function leaveRoom() {
   if (state.phase === 'playing' && !confirm('Wyjść z gry? Nie będzie można do niej wrócić.')) return;
   await attemptMove(async () => {
     await connection.leave();
+    queue.clear();
     state = null;
     clearMessages();
     $('code').value = '';
@@ -461,6 +503,9 @@ for (const color of COLORS) {
   $('color-options').append(button);
 }
 
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) queue.flush();
+});
 new ResizeObserver(layoutHand).observe($('hand-area'));
 $('nick').value = savedNick.get();
 $('code').value = linkedCode();
