@@ -58,6 +58,7 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 - `public/` – pliki dla przeglądarki
 - `public/index.html`, `public/app.js` – ekrany gry
 - `public/connection.js` – połączenie z serwerem i powrót do gry
+- `public/seat-attempt.js` – ponawianie wejścia do pokoju po zgubionej odpowiedzi
 - `public/update-queue.js` – kolejka aktualizacji i pomijanie animacji
 - `public/animations.js` – kolejność animacji dla zdarzeń z serwera
 - `public/stage.js` – uruchamianie i przerywanie animacji
@@ -97,11 +98,16 @@ Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: 
 
 - **Kod pokoju:** 4 znaki bez łatwych do pomylenia (0/O, 1/I/L). Wielkość liter nie ma znaczenia.
 - **Nick:** bez znaków niewidocznych, skracany do 16 znaków, w pokoju nie może się powtarzać.
-- **Rozłączenie w trakcie partii:** miejsce i karty czekają do końca partii. Gdy przychodzi tura takiej osoby, po 30 s serwer dobiera kartę i pasuje, także wtedy, gdy dobrana karta pasuje.
+- **Limit tury:** każda tura trwa najwyżej 60 s od jej początku, także dla obecnych graczy. Dobranie karty, rozłączenie i powrót nie zerują tego czasu. Po limicie serwer dobiera kartę, jeśli gracz jeszcze tego nie zrobił, i pasuje, także wtedy, gdy dobrana karta pasuje.
+- **Rozłączenie w trakcie partii:** miejsce i karty czekają do końca partii. W swojej turze rozłączona osoba ma 30 s od rozłączenia, a jeśli straciła połączenie wcześniej, to od początku tury. Nigdy nie wychodzi to poza limit 60 s.
+- **Dłuższa nieobecność:** po dwóch kolejnych turach pominiętych z powodu rozłączenia limit spada do 5 s. Powrót do gry zeruje ten licznik.
 - **Wykrycie rozłączenia:** zamknięcie strony widać od razu. Nagła utrata zasięgu wychodzi na jaw po najwyżej ok. 20 s i dopiero wtedy rusza 30 s.
 - **Rozłączenie poza partią:** po 2 minutach miejsce przepada, jeśli w pokoju jest ktoś inny. Dzięki temu nieobecne osoby nie blokują następnej partii.
-- **Nikogo w pokoju:** partia stoi i czeka. Po 30 minutach pokój znika.
+- **Nikogo w pokoju:** partia i zegar tury stoją, a po czyimś powrocie zegar rusza z pozostałym czasem. Po 30 minutach pokój znika.
 - **Wyjście w trakcie partii:** jest ostateczne. Karty gracza trafiają na spód talii, a ostatnia pozostała osoba wygrywa.
+- **Usuwanie gracza:** host może usunąć każdego oprócz siebie, w poczekalni, w trakcie partii i po niej. W trakcie partii działa to jak wyjście gracza. Stary token przestaje działać, ale usunięta osoba może dołączyć od nowa, jeśli zna kod, bo to nie jest blokada.
+- **Nowa partia bez nieobecnych:** host jest pytany, czy pominąć rozłączone osoby. Pominięte tracą miejsce w pokoju. Serwer pomija tylko osoby, o które host został zapytany i które nadal są rozłączone. Muszą zostać co najmniej 2 osoby.
+- **Zgubiona odpowiedź:** gdy połączenie zerwie się podczas tworzenia pokoju lub dołączania, klient ponawia tę samą próbę i dostaje to samo miejsce. Działa to do odświeżenia strony. Identyfikator próby daje dostęp do miejsca tak jak token, więc nie trafia do innych graczy ani do logów.
 - **Host:** rola przechodzi dalej, gdy host wyjdzie albo straci miejsce, w pierwszej kolejności na kogoś obecnego. Samo rozłączenie jej nie odbiera.
 - **Dołączanie:** tylko poza trwającą partią. Nowa osoba po zakończonej partii przenosi wszystkich do poczekalni.
 - **Jedno połączenie na miejsce:** otwarcie gry z tym samym tokenem w drugim miejscu rozłącza pierwsze.
@@ -113,20 +119,31 @@ Każde żądanie dostaje odpowiedź `{ ok: true, ... }` albo `{ ok: false, code,
 
 | Żądanie | Dane |
 | --- | --- |
-| `room:create` | `nick` |
-| `room:join` | `code`, `nick` |
+| `room:create` | `nick`, `attemptId` (opcjonalny) |
+| `room:join` | `code`, `nick`, `attemptId` (opcjonalny) |
 | `room:resume` | `code`, `token` |
-| `room:leave`, `game:start`, `game:draw`, `game:pass`, `game:uno` | – |
+| `room:kick` | `targetId` (tylko host) |
+| `game:start` | `skipIds` – nieobecni do pominięcia (opcjonalne, tylko host) |
+| `room:leave`, `game:draw`, `game:pass`, `game:uno` | – |
 | `game:play` | `cardId`, `color` (joker), `uno` |
 | `game:catch` | `targetId` |
 
 Tworzenie, dołączanie i powrót zwracają `code`, `playerId` i `token`. `game:start` służy też do „Jeszcze raz”.
 
-Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `state` (pełny stan) i `events` (co się właśnie stało). Pokój dodaje zdarzenia `player_joined`, `player_left`, `player_disconnected`, `player_reconnected`, `host_changed` i `turn_timed_out`. `session_replaced` oznacza, że miejsce przejęło inne połączenie.
+`attemptId` to 128 losowych bitów zapisanych jako 32 małe znaki szesnastkowe. Powtórzone żądanie z tym samym identyfikatorem zwraca to samo miejsce i token, także na nowym połączeniu, w pełnym pokoju i w trakcie partii. Identyfikator przestaje działać razem z miejscem lub pokojem.
+
+Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `state` (pełny stan) i `events` (co się właśnie stało). Pokój dodaje zdarzenia `player_joined`, `player_left`, `player_disconnected`, `player_reconnected`, `player_kicked`, `player_skipped`, `host_changed` i `turn_timed_out`. To ostatnie ma pole `reason`: `idle` (koniec czasu) albo `disconnected` (brak połączenia).
+
+`state.turnRemainingMs` to czas do końca tury w milisekundach albo `null` poza partią. Serwer wysyła pozostały czas, a nie godzinę, bo zegary urządzeń się różnią.
+
+Osobne komunikaty dla jednej osoby: `session_replaced` oznacza, że miejsce przejęło inne połączenie, a `kicked`, że host usunął gracza z pokoju.
 
 ### Interfejs
 
 - **Link do pokoju:** ma postać `/?pokoj=KOD`. Link do innego pokoju jest ważniejszy niż zapisane miejsce.
+- **Odliczanie:** czas tury widać obok informacji, czyja kolej, a ostatnie 10 s jest na czerwono. Klient liczy go od odebrania stanu, nie od jego pokazania po animacji. Czytnik ekranu może odczytać czas, ale nie ogłasza każdej sekundy.
+- **Usuwanie gracza:** host widzi przycisk „Usuń” w poczekalni, w oknie „Gracze” podczas partii i w wynikach. Każde usunięcie wymaga potwierdzenia.
+- **Nieobecni przy starcie:** „Rozpocznij grę” i „Jeszcze raz” podają nicki rozłączonych i pytają, czy ich pominąć, czy grać ze wszystkimi.
 - **UNO:** przycisk można wcisnąć przed zagraniem przedostatniej karty (zostaje podświetlony) albo tuż po nim.
 - **Złapanie:** przycisk z nickiem pojawia się tylko wtedy, gdy jest kogo złapać.
 - **Ręka:** karty są posortowane według koloru i wartości. W swojej turze te, które można zagrać, są uniesione i mają żółtą ramkę, a reszta jest przyciemniona. Karty nachodzą na siebie, a gdy jest ich dużo, układają się w kilku rzędach, bez przewijania w bok.
