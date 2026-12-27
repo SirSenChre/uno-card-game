@@ -2,7 +2,8 @@
 <html lang="pl">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e4425">
   <title>UNO</title>
   <link rel="icon" href="/cards/back.svg">
   <link rel="stylesheet" href="/style.css">
@@ -10,92 +11,126 @@
   <script type="module" src="/app.js"></script>
 </head>
 <body>
-  <p id="offline" class="banner" role="status" hidden>Brak połączenia. Łączę ponownie…</p>
+  <p id="offline" class="notice offline" role="status" hidden>Brak połączenia. Łączę ponownie…</p>
+  <p id="toast" class="notice toast" role="alert" hidden></p>
 
   <main id="screen-loading" class="screen">
-    <h1>UNO</h1>
-    <p>Łączenie z serwerem…</p>
+    <h1 class="title">UNO</h1>
+    <p class="center">Łączenie z serwerem…</p>
     <noscript>Gra wymaga włączonego JavaScriptu.</noscript>
   </main>
 
   <main id="screen-home" class="screen" hidden>
-    <h1>UNO</h1>
-    <form id="join-form" class="stack">
+    <div class="logo" aria-hidden="true">
+      <span class="card"><img src="/cards/red_7.jpg" alt=""></span>
+      <span class="card"><img src="/cards/back.svg" alt=""></span>
+      <span class="card"><img src="/cards/blue_draw_2.jpg" alt=""></span>
+    </div>
+    <h1 class="title">UNO</h1>
+    <form id="join-form" class="panel stack">
       <label>
         Twój nick
-        <input id="nick" maxlength="16" autocomplete="nickname" required>
+        <input id="nick" maxlength="16" autocomplete="nickname" enterkeyhint="go" required>
       </label>
       <label>
         Kod pokoju
-        <input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <input id="code" class="code-input" maxlength="8" placeholder="np. AB23" autocomplete="off"
+               autocapitalize="characters" spellcheck="false" enterkeyhint="go">
       </label>
       <button type="submit" class="primary">Dołącz do pokoju</button>
-      <p class="center">albo</p>
+      <p class="divider">albo</p>
       <button type="button" id="create">Utwórz nowy pokój</button>
     </form>
   </main>
 
   <main id="screen-lobby" class="screen" hidden>
-    <h1>Pokój <span id="lobby-code"></span></h1>
-    <div class="stack">
-      <label>
-        Link dla znajomych
-        <input id="room-link" readonly>
-      </label>
-      <button type="button" id="copy-link">Kopiuj link</button>
-    </div>
-    <h2>Gracze (<span id="lobby-count"></span>/10)</h2>
-    <ul id="lobby-players" class="player-list"></ul>
-    <p id="lobby-hint"></p>
-    <div class="stack">
+    <section class="panel stack">
+      <h1 class="room-code">
+        <span class="small-label">Kod pokoju</span>
+        <span id="lobby-code"></span>
+      </h1>
+      <input id="room-link" readonly aria-label="Link do pokoju">
+      <div class="row">
+        <button type="button" id="copy-link">Kopiuj link</button>
+        <button type="button" id="share-link" hidden>Udostępnij</button>
+      </div>
+    </section>
+    <section class="panel">
+      <h2>Gracze (<span id="lobby-count"></span>/10)</h2>
+      <ul id="lobby-players" class="player-list"></ul>
+    </section>
+    <div class="stack lobby-actions">
+      <p id="lobby-hint" class="center" role="status"></p>
       <button type="button" id="start" class="primary">Rozpocznij grę</button>
-      <button type="button" class="leave">Wyjdź z pokoju</button>
+      <button type="button" class="leave quiet">Wyjdź z pokoju</button>
     </div>
   </main>
 
-  <main id="screen-game" class="screen" hidden>
+  <main id="screen-game" class="game" hidden>
+    <header class="top-bar">
+      <button type="button" class="leave quiet">Wyjdź</button>
+      <span>Pokój <strong id="game-code"></strong></span>
+      <button type="button" id="show-log" class="quiet">Przebieg</button>
+    </header>
+
     <ul id="opponents" class="opponents" aria-label="Rywale"></ul>
 
-    <section id="result" class="result" hidden>
-      <h1 id="result-title"></h1>
-      <p id="result-reason"></p>
-      <button type="button" id="again" class="primary">Jeszcze raz</button>
-      <p id="again-hint"></p>
-    </section>
-
-    <section class="table" aria-label="Stół">
-      <button type="button" id="draw-pile" class="card" aria-label="Dobierz kartę">
-        <img src="/cards/back.svg" alt="">
-      </button>
-      <div class="card"><img id="top-card" alt=""></div>
-      <p class="table-info">
-        <span>Kolor: <strong id="color"></strong></span>
-        <span>Kierunek: <strong id="direction"></strong></span>
-        <span>W talii: <strong id="pile-count"></strong></span>
-      </p>
-    </section>
-
-    <p id="turn" class="turn" role="status"></p>
-
-    <div class="actions">
-      <button type="button" id="draw">Dobierz</button>
-      <button type="button" id="pass">Pasuj</button>
-      <button type="button" id="uno">UNO!</button>
+    <section id="table" class="table" aria-label="Stół">
+      <svg id="direction" class="direction" viewBox="0 0 420 190" role="img">
+        <g fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M330 18 C405 45 405 145 334 171"/>
+          <path d="M346 151 L332 172 L357 178"/>
+          <path d="M90 172 C15 145 15 45 86 19"/>
+          <path d="M74 39 L88 18 L63 12"/>
+        </g>
+      </svg>
+      <div class="piles">
+        <div class="pile">
+          <button type="button" id="draw-pile" class="card" aria-label="Dobierz kartę z talii">
+            <img src="/cards/back.svg" alt="">
+          </button>
+          <span class="pile-label">Talia: <strong id="pile-count"></strong></span>
+        </div>
+        <div class="pile">
+          <div id="discard" class="card"><img id="top-card" alt=""></div>
+          <span id="color" class="pile-label"></span>
+        </div>
+      </div>
       <button type="button" id="catch" class="danger" hidden></button>
+    </section>
+
+    <section class="controls">
+      <ol id="feed" class="feed" aria-live="polite"></ol>
+      <p id="turn" class="turn" role="status"></p>
+      <div class="actions">
+        <button type="button" id="draw">Dobierz</button>
+        <button type="button" id="pass">Pasuj</button>
+        <button type="button" id="uno">UNO!</button>
+      </div>
+    </section>
+
+    <section id="hand-area" class="hand-area" aria-label="Twoje karty">
+      <div id="hand" class="hand"></div>
+    </section>
+
+    <div id="result" class="overlay" hidden>
+      <section class="panel stack result" aria-labelledby="result-title">
+        <h1 id="result-title"></h1>
+        <p id="result-reason"></p>
+        <ol id="standings" class="player-list"></ol>
+        <button type="button" id="again" class="primary">Jeszcze raz</button>
+        <p id="again-hint" class="center"></p>
+        <button type="button" class="leave quiet">Wyjdź z pokoju</button>
+      </section>
     </div>
-
-    <h2>Twoje karty (<span id="hand-count"></span>)</h2>
-    <div id="hand" class="hand"></div>
-
-    <h2>Przebieg gry</h2>
-    <ol id="log" class="log"></ol>
-    <button type="button" class="leave">Wyjdź z gry</button>
   </main>
 
   <main id="screen-replaced" class="screen" hidden>
-    <h1>Gra otwarta gdzie indziej</h1>
-    <p>Twoje miejsce jest teraz używane w innej karcie lub na innym urządzeniu.</p>
-    <button type="button" id="take-back" class="primary">Graj tutaj</button>
+    <section class="panel stack">
+      <h1>Gra otwarta gdzie indziej</h1>
+      <p>Twoje miejsce jest teraz używane w innej karcie lub na innym urządzeniu.</p>
+      <button type="button" id="take-back" class="primary">Graj tutaj</button>
+    </section>
   </main>
 
   <dialog id="color-dialog" aria-labelledby="color-title">
@@ -104,6 +139,10 @@
     <button type="button" id="color-cancel">Anuluj</button>
   </dialog>
 
-  <p id="toast" class="toast" role="alert" hidden></p>
+  <dialog id="log-dialog" aria-labelledby="log-title">
+    <h2 id="log-title">Przebieg gry</h2>
+    <ol id="log" class="log"></ol>
+    <button type="button" id="log-close">Zamknij</button>
+  </dialog>
 </body>
 </html>

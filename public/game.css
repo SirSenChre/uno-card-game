@@ -1,75 +1,75 @@
-/* Prosty układ na potrzeby etapu 4. Właściwy wygląd powstanie w etapie 5. */
-
 [hidden] {
   display: none !important;
-}
-
-.screen {
-  max-width: 640px;
-  margin: 0 auto;
 }
 
 h1,
 h2,
 p {
-  margin: 0 0 12px;
+  margin: 0;
   overflow-wrap: anywhere;
 }
 
+h1 {
+  font-size: 1.5rem;
+}
+
 h2 {
-  margin-top: 20px;
+  margin-bottom: 8px;
   font-size: 1rem;
 }
 
-.stack {
-  display: grid;
-  gap: 12px;
-}
-
-.center {
+ul,
+ol {
   margin: 0;
-  text-align: center;
+  padding: 0;
+  list-style: none;
 }
 
-label {
-  display: grid;
-  gap: 4px;
-}
+/* --- Kontrolki --- */
 
 input,
 button {
   min-height: 44px;
   padding: 8px 14px;
   border: 0;
-  border-radius: 8px;
-  color: #111;
+  border-radius: 10px;
   font: inherit;
 }
 
 input {
   width: 100%;
+  background: #fff;
+  color: #111;
+  /* Mniejsza czcionka powoduje przybliżanie strony na iPhonie. */
   font-size: 1rem;
 }
 
 button {
-  background: #e5e7eb;
+  background: #f1f3f2;
+  color: #12331f;
+  font-weight: 600;
   cursor: pointer;
   touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 button.primary {
-  background: #ffdd55;
-  font-weight: bold;
+  background: var(--accent);
 }
 
 button.danger {
-  background: #d40000;
+  background: var(--red);
   color: #fff;
-  font-weight: bold;
+}
+
+button.quiet {
+  background: transparent;
+  color: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
 }
 
 button:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: default;
 }
 
@@ -79,174 +79,627 @@ input:focus-visible {
   outline-offset: 2px;
 }
 
-.player-list,
-.opponents,
-.log {
-  margin: 0 0 12px;
-  padding: 0;
-  list-style: none;
-}
-
-.player-list li {
-  padding: 8px 0;
-  border-bottom: 1px solid rgb(255 255 255 / 0.2);
-  overflow-wrap: anywhere;
-}
-
-.opponents {
+label {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
-  gap: 8px;
+  gap: 6px;
+  font-size: 0.9rem;
 }
 
-.opponents li {
+[data-color='red'] { background: var(--red); color: #fff; }
+[data-color='yellow'] { background: var(--yellow); color: #111; }
+[data-color='green'] { background: #217a45; color: #fff; }
+[data-color='blue'] { background: #1f5fd0; color: #fff; }
+
+/* --- Ekran startowy i poczekalnia --- */
+
+.screen {
   display: grid;
-  align-content: start;
-  padding: 6px 8px;
-  border: 2px solid transparent;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 0.25);
-  font-size: 0.8rem;
-  overflow-wrap: anywhere;
+  gap: 16px;
+  max-width: 440px;
+  margin: 0 auto;
+  padding:
+    calc(20px + env(safe-area-inset-top))
+    calc(16px + env(safe-area-inset-right))
+    calc(20px + env(safe-area-inset-bottom))
+    calc(16px + env(safe-area-inset-left));
 }
 
-.opponents .current {
-  border-color: #ffdd55;
-}
-
-.table {
-  display: flex;
-  align-items: center;
+.stack {
+  display: grid;
   gap: 12px;
 }
 
-.table .card {
-  flex: 0 0 84px;
-}
-
-.table-info {
+.row {
   display: grid;
-  gap: 6px;
-  margin: 0;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 8px;
 }
 
-button.card {
+.panel {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--panel);
+}
+
+.center {
+  text-align: center;
+}
+
+.title {
+  color: var(--accent);
+  font-size: 2.6rem;
+  letter-spacing: 0.08em;
+  text-align: center;
+}
+
+.logo {
+  display: flex;
+  justify-content: center;
+  padding-top: 12px;
+}
+
+.logo .card {
+  width: 76px;
+}
+
+.logo .card:first-child {
+  transform: translate(18px, 8px) rotate(-14deg);
+}
+
+.logo .card:nth-child(2) {
+  z-index: 1;
+}
+
+.logo .card:last-child {
+  transform: translate(-18px, 8px) rotate(14deg);
+}
+
+.divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.divider::before,
+.divider::after {
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+  content: '';
+}
+
+.code-input {
+  text-transform: uppercase;
+}
+
+.code-input::placeholder {
+  text-transform: none;
+}
+
+/* Przy wielu graczach start ma być widoczny bez przewijania. */
+.lobby-actions {
+  position: sticky;
+  bottom: 0;
+  margin-bottom: calc(-20px - env(safe-area-inset-bottom));
+  padding: 12px 0 calc(16px + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, #0e4425 14px);
+}
+
+.room-code {
+  display: grid;
+  justify-items: center;
+  font-size: 2.8rem;
+  line-height: 1.1;
+}
+
+#lobby-code {
+  /* Wyrównuje odstęp dodawany za ostatnią literą. */
+  margin-right: -0.18em;
+  letter-spacing: 0.18em;
+}
+
+.small-label {
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+
+.player-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  border-top: 1px solid var(--line);
+}
+
+.player-list li > :first-child {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.player-list li > :last-child {
+  flex: none;
+  font-size: 0.85rem;
+}
+
+/* --- Gra: cały ekran bez przewijania --- */
+
+.game {
+  --card-w: 72px;
+  --card-h: calc(var(--card-w) * 542 / 390);
+
+  position: relative;
+  display: grid;
+  grid-template:
+    'top' auto
+    'opponents' auto
+    'table' minmax(140px, 1fr)
+    'controls' auto
+    'hand' auto / minmax(0, 1fr);
+  gap: 8px;
+  max-width: 820px;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 540px;
+  margin: 0 auto;
+  padding:
+    calc(6px + env(safe-area-inset-top))
+    calc(8px + env(safe-area-inset-right))
+    env(safe-area-inset-bottom)
+    calc(8px + env(safe-area-inset-left));
+}
+
+.top-bar {
+  display: grid;
+  grid-area: top;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  font-size: 0.85rem;
+}
+
+.top-bar button {
+  min-height: 40px;
+  justify-self: start;
+}
+
+.top-bar button:last-child {
+  justify-self: end;
+}
+
+/* --- Rywale --- */
+
+.opponents {
+  display: grid;
+  grid-area: opponents;
+  /* --opponent-cols ustawia app.js: najwyżej 5 w rzędzie. */
+  grid-template-columns: repeat(var(--opponent-cols, 1), minmax(0, 130px));
+  justify-content: center;
+  gap: 6px;
+}
+
+.opponent {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  column-gap: 6px;
+  min-width: 0;
+  padding: 5px 4px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--panel);
+}
+
+.opponent .card {
+  justify-self: end;
+  width: 20px;
+  box-shadow: 3px 0 0 -1px #fff8;
+}
+
+.opponent-count {
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.opponent-name {
+  grid-column: 1 / -1;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 0.75rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opponent-badge {
+  position: absolute;
+  top: -5px;
+  right: -3px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #111;
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
+.opponent-badge.uno {
+  background: var(--accent);
+  color: #111;
+}
+
+.opponent-badge.no-uno {
+  background: var(--red);
+}
+
+.opponent.current {
+  border-color: var(--accent);
+  background: rgb(0 0 0 / 0.5);
+}
+
+.opponent.away > :not(.opponent-badge) {
+  opacity: 0.5;
+}
+
+/* --- Stół --- */
+
+.table {
+  position: relative;
+  display: grid;
+  grid-area: table;
+  place-items: center;
+  min-height: 0;
+  container-type: size;
+}
+
+.direction {
+  position: absolute;
+  inset: 0;
   width: 100%;
+  height: 100%;
+  color: rgb(255 255 255 / 0.4);
+}
+
+.direction.reversed {
+  transform: scaleX(-1);
+}
+
+.piles {
+  --pile-w: clamp(62px, min(38cqh, 24cqw), 130px);
+
+  position: relative;
+  display: flex;
+  gap: calc(var(--pile-w) * 0.28);
+}
+
+.pile {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+}
+
+.pile .card {
+  width: var(--pile-w);
+}
+
+#draw-pile {
+  box-shadow: 0 2px 0 #ddd, 0 4px 0 #888, 0 6px 0 #ddd, 0 10px 12px rgb(0 0 0 / 0.4);
+}
+
+#draw-pile:disabled {
+  opacity: 1;
+}
+
+#draw-pile:not(:disabled) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+#discard {
+  overflow: visible;
+  box-shadow: 0 0 0 5px var(--current-color), 0 0 0 7px #fff9, 0 0 26px 8px var(--current-color);
+}
+
+#discard img {
+  /* Bez overflow: hidden kadrujemy samą grafikę, żeby poświata była widoczna. */
+  clip-path: inset(3.68% 2.44% round 9.5% / 6.7%);
+}
+
+.pile-label {
+  padding: 3px 10px;
+  border-radius: 8px;
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+#color {
+  font-weight: 700;
+}
+
+#catch {
+  position: absolute;
+  bottom: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  box-shadow: 0 0 0 3px #fff, 0 6px 16px rgb(0 0 0 / 0.5);
+}
+
+/* --- Komunikaty i przyciski --- */
+
+.controls {
+  display: grid;
+  grid-area: controls;
+  gap: 6px;
+}
+
+.feed {
+  display: grid;
+  align-content: end;
+  height: 2.6em;
+  overflow: hidden;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.feed li {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.feed li:not(:last-child) {
+  opacity: 0.65;
+}
+
+.turn {
+  overflow: hidden;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.turn.my-turn {
+  background: var(--accent);
+  color: #111;
+  font-weight: 700;
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.actions button {
+  padding: 8px 4px;
+}
+
+#uno:not(:disabled) {
+  background: var(--red);
+  color: #fff;
+}
+
+#uno[aria-pressed='true']:not(:disabled) {
+  background: var(--accent);
+  color: #111;
+}
+
+/* --- Ręka --- */
+
+.hand-area {
+  grid-area: hand;
+  max-height: 42vh;
+  max-height: 42dvh;
+  margin: 0 -8px;
+  padding: 0 8px;
+  overflow: hidden auto;
+}
+
+.hand {
+  /* --cols i --step ustawia app.js, żeby karty zawsze mieściły się na szerokość. */
+  --row-step: calc(var(--card-h) * 0.5);
+
+  display: grid;
+  grid-template-columns: repeat(var(--cols, 1), var(--step, 0px));
+  grid-auto-rows: var(--row-step);
+  justify-content: center;
+  /* Karty wystają poza swoje pola siatki, stąd dopełnienie z prawej i z dołu. */
+  padding:
+    16px
+    calc(var(--card-w) - var(--step, 0px))
+    calc(var(--card-h) - var(--row-step) + 10px)
+    0;
+}
+
+/* Od trzech rzędów ciaśniej: z tylnych widać tylko pasek z symbolem. */
+.hand.many-rows {
+  --row-step: calc(var(--card-h) * 0.36);
+}
+
+.hand .card {
+  width: var(--card-w);
+  height: var(--card-h);
   min-height: 0;
   padding: 0;
   background: #fff;
 }
 
-[data-color='red'] { background: #d40000; color: #fff; }
-[data-color='yellow'] { background: #ffcc00; color: #111; }
-[data-color='green'] { background: #217a45; color: #fff; }
-[data-color='blue'] { background: #1f5fd0; color: #fff; }
-
-#color {
-  padding: 2px 8px;
-  border-radius: 6px;
+.hand .card:disabled {
+  opacity: 1;
 }
 
-.turn {
-  margin: 12px 0;
-  font-size: 1.1rem;
-  font-weight: bold;
+.hand.my-turn .card:not(.playable) {
+  filter: brightness(0.55);
 }
 
-.my-turn {
-  color: #ffdd55;
+.hand .card.playable {
+  box-shadow: 0 0 0 3px var(--accent), 0 4px 10px rgb(0 0 0 / 0.5);
+  transform: translateY(-10px);
 }
 
-.actions {
+.hand .card.drawn {
+  box-shadow: 0 0 0 4px #fff, 0 0 16px 4px var(--accent);
+}
+
+/* --- Wyniki --- */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-#catch {
-  grid-column: 1 / -1;
-}
-
-#uno[aria-pressed='true'] {
-  background: #ffdd55;
-  font-weight: bold;
-}
-
-.hand {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
-  gap: 8px;
-}
-
-.hand .playable {
-  outline: 3px solid #ffdd55;
-}
-
-.hand .drawn {
-  outline-color: #fff;
-}
-
-.log {
-  max-height: 160px;
+  place-items: center;
+  padding: 16px;
   overflow-y: auto;
-  font-size: 0.85rem;
+  background: rgb(0 0 0 / 0.6);
 }
 
 .result {
-  margin-bottom: 16px;
-  padding: 16px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 0.35);
+  width: min(100%, 400px);
+  background: #12512c;
+  box-shadow: 0 0 0 2px var(--accent), 0 12px 40px rgb(0 0 0 / 0.6);
+  text-align: center;
+}
+
+.result h1 {
+  color: var(--accent);
+  font-size: 1.8rem;
 }
 
 .result p:empty {
   display: none;
 }
 
+.standings-winner {
+  color: var(--accent);
+}
+
+.player-list li > :first-child {
+  text-align: left;
+}
+
+/* --- Okna i powiadomienia --- */
+
 dialog {
-  width: min(320px, calc(100vw - 32px));
+  width: min(340px, calc(100vw - 32px));
+  padding: 18px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 16px;
+  background: #12512c;
+  color: #fff;
 }
 
 dialog::backdrop {
   background: rgb(0 0 0 / 0.6);
 }
 
-dialog h2 {
-  margin-top: 0;
+dialog > button {
+  width: 100%;
 }
 
 .color-options {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: 10px;
   margin-bottom: 12px;
 }
 
 .color-options button {
-  min-height: 64px;
-  font-weight: bold;
+  min-height: 76px;
 }
 
-.banner,
-.toast {
+.log {
+  max-height: 55vh;
+  margin-bottom: 12px;
+  overflow-y: auto;
+  font-size: 0.9rem;
+}
+
+.log li {
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.notice {
   position: fixed;
-  right: 16px;
-  left: 16px;
+  top: calc(8px + env(safe-area-inset-top));
+  right: 12px;
+  left: 12px;
   z-index: 10;
-  max-width: 608px;
+  max-width: 416px;
   margin: 0 auto;
-  padding: 10px 14px;
-  border-radius: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
   background: #111;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.5);
   text-align: center;
 }
 
-.banner {
-  top: 8px;
+.offline {
+  background: #8a1c00;
 }
 
 .toast {
-  bottom: 16px;
+  z-index: 11;
+}
+
+/* --- Większe i nietypowe ekrany --- */
+
+@media (max-height: 700px) {
+  .game {
+    --card-w: 64px;
+  }
+}
+
+@media (min-width: 600px) and (min-height: 700px) {
+  .game {
+    --card-w: 96px;
+  }
+
+  .opponent .card {
+    width: 28px;
+  }
+
+  .opponent-name {
+    font-size: 0.9rem;
+  }
+
+  .feed {
+    font-size: 0.95rem;
+  }
+}
+
+/* Telefon poziomo: stół po lewej, ręka po prawej. */
+@media (max-height: 539px) and (orientation: landscape) {
+  .game {
+    --card-w: 64px;
+
+    grid-template:
+      'top top' auto
+      'opponents controls' auto
+      'table hand' minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr);
+    max-width: none;
+    min-height: 320px;
+  }
+
+  .opponents {
+    align-content: center;
+  }
+
+  .piles {
+    --pile-w: clamp(44px, 34cqh, 90px);
+  }
+
+  .hand-area {
+    max-height: none;
+    margin: 0;
+    padding: 0 4px;
+  }
 }

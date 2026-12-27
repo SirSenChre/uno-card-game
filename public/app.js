@@ -1,12 +1,17 @@
 // Interfejs gry. Pokazuje stan z serwera i wysyła ruchy; sam nie zna zasad.
 
 import {
-  COLORS, COLOR_LABELS, COLOR_VALUES, WILD_VALUES, cardImage, cardLabel,
+  CARD_BACK_IMAGE, COLORS, COLOR_LABELS, COLOR_VALUES, WILD_VALUES, cardImage, cardLabel,
 } from './cards.js';
 import { connect, linkedCode, roomLink, savedNick } from './connection.js';
 import { cardCount, describeEvent, describeResult, nickOf } from './messages.js';
 
-const LOG_LIMIT = 30;
+const LOG_LIMIT = 50;
+const FEED_LINES = 2;
+const MAX_OPPONENT_COLS = 5;
+// Najwęższy widoczny pasek karty w ręce, w który da się trafić palcem.
+const MIN_CARD_STEP = 36;
+const CARD_GAP = 6;
 const TOAST_MS = 4000;
 const VALUE_ORDER = [...COLOR_VALUES, ...WILD_VALUES];
 
@@ -100,17 +105,28 @@ function syncChildren(container, items, create, update) {
   for (const element of existing.values()) element.remove();
 }
 
+function textItem(text) {
+  const item = document.createElement('li');
+  item.textContent = text;
+  return item;
+}
+
+function clearMessages() {
+  $('log').replaceChildren();
+  $('feed').replaceChildren();
+}
+
+/** Dopisuje zdarzenia do paska pod stołem i do pełnego przebiegu. */
 function logEvents(events) {
-  // Nowa partia zaczyna przebieg od początku.
-  if (events.some(({ type }) => type === 'game_started')) $('log').replaceChildren();
+  if (events.some(({ type }) => type === 'game_started')) clearMessages();
   for (const event of events) {
     const text = describeEvent(event, state);
     if (!text) continue;
-    const item = document.createElement('li');
-    item.textContent = text;
-    $('log').prepend(item);
+    $('log').prepend(textItem(text));
+    $('feed').append(textItem(text));
   }
   while ($('log').children.length > LOG_LIMIT) $('log').lastChild.remove();
+  while ($('feed').children.length > FEED_LINES) $('feed').firstChild.remove();
 }
 
 // --- Rysowanie ----------------------------------------------------------
@@ -130,8 +146,11 @@ function render() {
   closeStaleColorDialog();
 }
 
+/** Wiersz z dwiema częściami: nick i dopisek. */
 function playerListItem() {
-  return document.createElement('li');
+  const item = document.createElement('li');
+  item.append(document.createElement('span'), document.createElement('span'));
+  return item;
 }
 
 function renderLobby() {
@@ -145,7 +164,8 @@ function renderLobby() {
       player.id === state.hostId && 'host',
       !player.connected && 'brak połączenia',
     ].filter(Boolean);
-    item.textContent = notes.length ? `${player.nick} (${notes.join(', ')})` : player.nick;
+    item.firstChild.textContent = player.nick;
+    item.lastChild.textContent = notes.join(' · ');
   });
 
   const enough = state.players.length >= 2;
@@ -163,56 +183,89 @@ function canArmUno() {
 
 function renderGame() {
   const { game, playerId } = state;
+  const { topCard, currentColor, direction } = game;
   const canAct = online && !busy;
   const finished = state.phase === 'finished';
   const myTurn = game.currentPlayerId === playerId;
 
+  $('game-code').textContent = state.code;
   renderOpponents();
 
-  $('top-card').src = cardImage(game.topCard);
-  $('top-card').alt = `Na stosie: ${cardLabel(game.topCard)}`;
-  $('color').textContent = COLOR_LABELS[game.currentColor];
-  $('color').dataset.color = game.currentColor;
-  $('direction').textContent = game.direction === 1 ? '→' : '←';
-  $('direction').setAttribute('aria-label', game.direction === 1 ? 'w prawo' : 'w lewo');
+  $('top-card').src = cardImage(topCard);
+  $('top-card').alt = `Na stosie: ${cardLabel(topCard)}`;
+  $('discard').style.setProperty('--current-color', `var(--${currentColor})`);
+  $('color').textContent = COLOR_LABELS[currentColor];
+  $('color').dataset.color = currentColor;
+  $('direction').classList.toggle('reversed', direction === -1);
+  $('direction').setAttribute('aria-label',
+    `Kierunek gry: ${direction === 1 ? 'zgodnie z ruchem wskazówek zegara' : 'przeciwnie do ruchu wskazówek zegara'}`);
   $('pile-count').textContent = game.drawPileCount;
 
-  $('turn').hidden = finished;
+  $('turn').textContent = turnText();
   $('turn').classList.toggle('my-turn', myTurn);
-  $('turn').textContent = !myTurn
-    ? `Kolej: ${nickOf(state, game.currentPlayerId)}`
-    : game.canPass ? 'Zagraj dobraną kartę albo pasuj' : 'Twoja kolej!';
 
   $('draw').disabled = !canAct || !game.canDraw;
   $('draw-pile').disabled = $('draw').disabled;
   $('pass').disabled = !canAct || !game.canPass;
   renderUno(canAct);
-  renderHand(canAct);
+  renderHand(canAct, myTurn);
   renderResult(finished);
+}
+
+function turnText() {
+  const { game, players, playerId, phase } = state;
+  if (phase === 'finished') return 'Koniec partii';
+  if (game.currentPlayerId === playerId) {
+    if (game.canPass) return 'Zagraj dobraną kartę albo pasuj';
+    return game.playableCardIds.length > 0 ? 'Twoja kolej!' : 'Twoja kolej: dobierz kartę';
+  }
+  const nick = nickOf(state, game.currentPlayerId);
+  const current = players.find(({ id }) => id === game.currentPlayerId);
+  return current?.connected ? `Kolej: ${nick}` : `Czekamy na powrót: ${nick}`;
+}
+
+function createOpponent() {
+  const item = document.createElement('li');
+  item.className = 'opponent';
+  const card = document.createElement('span');
+  const image = document.createElement('img');
+  card.className = 'card';
+  image.src = CARD_BACK_IMAGE;
+  image.alt = '';
+  card.append(image);
+  item.append(card, ...['count', 'name', 'badge'].map((part) => {
+    const element = document.createElement('span');
+    element.className = `opponent-${part}`;
+    return element;
+  }));
+  return item;
 }
 
 function renderOpponents() {
   const { players, currentPlayerId, unoPendingId } = state.game;
   const myIndex = players.findIndex(({ id }) => id === state.playerId);
-  // W kolejności gry, zaczynając od gracza siedzącego za mną.
+  // W kolejności gry, zaczynając od gracza siedzącego za mną. Czytani od lewej
+  // do prawej siedzą zgodnie z ruchem wskazówek zegara, jak strzałki na stole.
   const opponents = [...players.slice(myIndex + 1), ...players.slice(0, myIndex)];
+  const rows = Math.ceil(opponents.length / MAX_OPPONENT_COLS);
+  $('opponents').style.setProperty('--opponent-cols', Math.ceil(opponents.length / rows) || 1);
 
-  syncChildren($('opponents'), opponents, () => {
-    const item = document.createElement('li');
-    item.append(document.createElement('strong'), document.createElement('span'));
-    return item;
-  }, (item, { id, nick, cardCount: count, saidUno }) => {
-    const seat = state.players.find((player) => player.id === id);
-    const [name, info] = item.children;
+  syncChildren($('opponents'), opponents, createOpponent, (item, { id, nick, cardCount: count, saidUno }) => {
+    const [, countElement, name, badge] = item.children;
+    const away = !state.players.find((player) => player.id === id)?.connected;
+    countElement.textContent = count;
+    countElement.setAttribute('aria-label', cardCount(count));
     name.textContent = nick;
-    info.textContent = [
-      cardCount(count),
-      saidUno && 'UNO!',
-      id === unoPendingId && 'bez UNO',
-      !seat && 'poza pokojem',
-      seat && !seat.connected && 'brak połączenia',
-    ].filter(Boolean).join(' · ');
+    name.title = nick;
+
+    const [text, kind] = id === unoPendingId ? ['bez UNO', 'no-uno']
+      : saidUno ? ['UNO!', 'uno']
+        : away ? ['offline', 'away'] : ['', ''];
+    badge.textContent = text;
+    badge.hidden = !text;
+    badge.className = `opponent-badge ${kind}`;
     item.classList.toggle('current', id === currentPlayerId);
+    item.classList.toggle('away', away);
   });
 }
 
@@ -222,6 +275,7 @@ function renderUno(canAct) {
   if (!canArmUno()) unoArmed = false;
   $('uno').disabled = !canAct || !(isLate || canArmUno());
   $('uno').setAttribute('aria-pressed', String(unoArmed));
+  $('uno').textContent = unoArmed ? 'UNO ✓' : 'UNO!';
 
   const canCatch = unoPendingId !== null && !isLate;
   $('catch').hidden = !canCatch;
@@ -229,7 +283,7 @@ function renderUno(canAct) {
   if (canCatch) $('catch').textContent = `Złap: ${nickOf(state, unoPendingId)} bez UNO!`;
 }
 
-function renderHand(canAct) {
+function renderHand(canAct, myTurn) {
   const { hand, playableCardIds, drawnCardId } = state.game;
   const colorRank = ({ color }) => (color ? COLORS.indexOf(color) : COLORS.length);
   const sorted = hand.toSorted((a, b) =>
@@ -237,7 +291,7 @@ function renderHand(canAct) {
     || VALUE_ORDER.indexOf(a.value) - VALUE_ORDER.indexOf(b.value)
     || a.id - b.id);
 
-  $('hand-count').textContent = hand.length;
+  $('hand').classList.toggle('my-turn', myTurn);
   syncChildren($('hand'), sorted, (card) => {
     const button = document.createElement('button');
     const image = document.createElement('img');
@@ -254,6 +308,23 @@ function renderHand(canAct) {
     button.classList.toggle('playable', playable);
     button.classList.toggle('drawn', id === drawnCardId);
   });
+  layoutHand();
+}
+
+/** Dobiera nakładanie się kart i liczbę rzędów do szerokości ekranu. */
+function layoutHand() {
+  const count = $('hand').children.length;
+  const width = $('hand').clientWidth;
+  if (!count || !width) return;
+  const cardWidth = parseFloat(getComputedStyle($('hand')).getPropertyValue('--card-w'));
+  const maxCols = Math.max(1, Math.floor((width - cardWidth) / MIN_CARD_STEP) + 1);
+  const rows = Math.ceil(count / maxCols);
+  const cols = Math.ceil(count / rows);
+  const fullStep = cardWidth + CARD_GAP;
+  const step = cols > 1 ? Math.min(fullStep, (width - cardWidth) / (cols - 1)) : fullStep;
+  $('hand').classList.toggle('many-rows', rows > 2);
+  $('hand').style.setProperty('--cols', cols);
+  $('hand').style.setProperty('--step', `${step}px`);
 }
 
 function renderResult(finished) {
@@ -264,6 +335,12 @@ function renderResult(finished) {
   const enough = state.players.length >= 2;
   $('result-title').textContent = title;
   $('result-reason').textContent = reason;
+  const standings = state.game.players.toSorted((a, b) => a.cardCount - b.cardCount);
+  syncChildren($('standings'), standings, playerListItem, (item, { id, nick, cardCount: count }) => {
+    item.firstChild.textContent = id === state.playerId ? `${nick} (ty)` : nick;
+    item.lastChild.textContent = cardCount(count);
+    item.classList.toggle('standings-winner', state.game.winnerIds.includes(id));
+  });
   $('again').hidden = !isHost;
   $('again').disabled = !online || busy || !enough;
   $('again-hint').textContent = !enough
@@ -310,12 +387,21 @@ async function copyLink() {
   }
 }
 
+async function shareLink() {
+  try {
+    await navigator.share({ title: 'UNO', text: 'Zagraj ze mną w UNO!', url: $('room-link').value });
+  } catch (error) {
+    // Zamknięcie okna udostępniania to nie błąd.
+    if (error.name !== 'AbortError') await copyLink();
+  }
+}
+
 async function leaveRoom() {
   if (state.phase === 'playing' && !confirm('Wyjść z gry? Nie będzie można do niej wrócić.')) return;
   await attemptMove(async () => {
     await connection.leave();
     state = null;
-    $('log').replaceChildren();
+    clearMessages();
     $('code').value = '';
   });
 }
@@ -334,6 +420,10 @@ $('create').addEventListener('click', () => {
   if ($('nick').reportValidity()) attemptMove(() => connection.create(readNick()));
 });
 $('copy-link').addEventListener('click', copyLink);
+$('share-link').hidden = !navigator.share;
+$('share-link').addEventListener('click', shareLink);
+$('show-log').addEventListener('click', () => $('log-dialog').showModal());
+$('log-close').addEventListener('click', () => $('log-dialog').close());
 $('start').addEventListener('click', () => attemptMove(() => connection.request('game:start')));
 $('again').addEventListener('click', () => attemptMove(() => connection.request('game:start')));
 $('draw').addEventListener('click', () => attemptMove(() => connection.request('game:draw')));
@@ -371,6 +461,7 @@ for (const color of COLORS) {
   $('color-options').append(button);
 }
 
+new ResizeObserver(layoutHand).observe($('hand-area'));
 $('nick').value = savedNick.get();
 $('code').value = linkedCode();
 render();
