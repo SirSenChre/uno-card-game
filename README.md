@@ -28,7 +28,11 @@ Testy: `npm test`
 - `public/index.html`, `public/app.js` – ekrany gry
 - `public/connection.js` – połączenie z serwerem i powrót do gry
 - `public/update-queue.js` – kolejka aktualizacji i pomijanie animacji
-- `public/flights.js` – animacje kart
+- `public/animations.js` – kolejność animacji dla zdarzeń z serwera
+- `public/stage.js` – uruchamianie i przerywanie animacji
+- `public/flights.js` – loty kart
+- `public/effects.js` – efekty kart akcji, UNO i wygranej
+- `public/board.js` – miejsca na stole używane przez animacje
 - `public/messages.js` – polskie opisy zdarzeń
 - `public/cards.js` – nazwy plików i polskie etykiety kart
 - `public/cards/` – grafiki kart i rewers
@@ -42,7 +46,7 @@ Testy: `npm test`
 - [x] 4. Prosty interfejs
 - [x] 5. Dopracowany wygląd
 - [x] 6. Animacje podstawowe
-- [ ] 7. Efekty specjalne
+- [x] 7. Efekty specjalne
 - [ ] 8. Test całości
 
 ## Decyzje
@@ -119,3 +123,5 @@ Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `stat
 - **Własny ruch:** przerywa trwającą animację, żeby gra nie czekała.
 - **Czasy:** zagranie 320 ms, dobranie jednej karty 300 ms, każda następna karta zaczyna 90 ms później. Rozdanie trwa najwyżej ok. 1,5 s razem z pierwszą kartą, niezależnie od liczby graczy.
 - **Grafiki:** karty wczytują się zawczasu w poczekalni i przeglądarka pamięta je przez dobę.
+- **Efekty:** Stop, zmiana kierunku, +2, +4, wybór koloru, UNO, złapanie bez UNO i konfetti. Każdy trwa najwyżej 800 ms i zaczyna się, gdy karta wyląduje na stosie. Skutki jednego ruchu dzieją się jednocześnie.
+- **+2 i +4:** napis leci do gracza, który dobiera. Znak Stop się wtedy nie pojawia, żeby efekty się nie zasłaniały.
