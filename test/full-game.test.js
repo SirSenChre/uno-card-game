@@ -208,8 +208,8 @@ test('partia z rozłączeniami: nieobecny gracz, utrata tunelu i losowe zerwania
   await waitUntil(() => players.every(({ state }) => state.phase === 'finished'), 'wyniki u wszystkich');
   assertSameResult(players, room);
 
-  // 4. Po takiej partii da się zagrać następną.
-  await host.client.ok('game:start');
+  // 4. Po takiej partii da się zagrać następną. Host mógł stracić rolę przez rozłączenia.
+  await byId(room.hostId).client.ok('game:start');
   await waitUntil(() => room.phase === 'finished', 'koniec drugiej partii');
   await waitUntil(() => players.every(({ state }) => state.phase === 'finished'), 'wyniki u wszystkich');
   assertSameResult(players, room);
