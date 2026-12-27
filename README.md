@@ -13,6 +13,10 @@ npm start
 
 Gra działa pod adresem http://localhost:3000, a podgląd wszystkich kart pod http://localhost:3000/preview.html. Inny port ustawia zmienna środowiskowa `PORT`.
 
+### Kilku graczy na jednym komputerze
+
+Karty tej samej przeglądarki dzielą jedno miejsce w grze. Żeby grać samemu ze sobą, otwórz grę pod http://localhost:3000, http://127.0.0.1:3000 i w oknie prywatnym. Każde z nich to osobny gracz.
+
 Testy: `npm test`
 
 ## Struktura
@@ -21,6 +25,9 @@ Testy: `npm test`
 - `rooms.js` – pokoje, tokeny, host i limity czasu
 - `game.js` – zasady gry, bez sieci
 - `public/` – pliki dla przeglądarki
+- `public/index.html`, `public/app.js` – ekrany gry
+- `public/connection.js` – połączenie z serwerem i powrót do gry
+- `public/messages.js` – polskie opisy zdarzeń
 - `public/cards.js` – nazwy plików i polskie etykiety kart
 - `public/cards/` – grafiki kart i rewers
 - `test/` – testy
@@ -30,7 +37,7 @@ Testy: `npm test`
 - [x] 1. Szkielet projektu, grafiki, podgląd kart
 - [x] 2. Zasady gry (`game.js`) z testami
 - [x] 3. Serwer: pokoje, tury, powrót do gry
-- [ ] 4. Prosty interfejs
+- [x] 4. Prosty interfejs
 - [ ] 5. Dopracowany wygląd
 - [ ] 6. Animacje podstawowe
 - [ ] 7. Efekty specjalne
@@ -90,3 +97,11 @@ Każde żądanie dostaje odpowiedź `{ ok: true, ... }` albo `{ ok: false, code,
 Tworzenie, dołączanie i powrót zwracają `code`, `playerId` i `token`. `game:start` służy też do „Jeszcze raz”.
 
 Po każdej zmianie serwer wysyła do każdego `update` z polami `version`, `state` (pełny stan) i `events` (co się właśnie stało). Pokój dodaje zdarzenia `player_joined`, `player_left`, `player_disconnected`, `player_reconnected`, `host_changed` i `turn_timed_out`. `session_replaced` oznacza, że miejsce przejęło inne połączenie.
+
+### Interfejs
+
+- **Link do pokoju:** ma postać `/?pokoj=KOD`. Link do innego pokoju jest ważniejszy niż zapisane miejsce.
+- **UNO:** przycisk można wcisnąć przed zagraniem przedostatniej karty (zostaje podświetlony) albo tuż po nim.
+- **Złapanie:** przycisk z nickiem pojawia się tylko wtedy, gdy jest kogo złapać.
+- **Ręka:** karty są posortowane według koloru i wartości, a te, które można zagrać, mają ramkę.
+- **Kopiowanie linku:** wymaga HTTPS (tunel) lub localhost. Gdzie indziej link zostaje zaznaczony do ręcznego skopiowania.
