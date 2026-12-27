@@ -3,8 +3,8 @@
 
 import { randomBytes, randomInt } from 'node:crypto';
 import { GameError, MAX_PLAYERS, MIN_PLAYERS, eventsFor, startGame } from './game.js';
+import { cleanNick, nickKey } from './nicks.js';
 
-export const NICK_MAX_LENGTH = 16;
 export const CODE_LENGTH = 4;
 // Bez znaków, które łatwo pomylić: 0/O, 1/I/L.
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -32,14 +32,6 @@ export const DEFAULT_OPTIONS = {
   hostIdleTimeoutMs: 2 * 60_000,
   maxRooms: 1000,
 };
-
-function cleanNick(value) {
-  const text = typeof value === 'string' ? value.slice(0, 200) : '';
-  // \p{C} to znaki sterujące i niewidoczne, które mogłyby udawać inny nick.
-  const nick = text.replace(/\p{C}/gu, '').replace(/\s+/g, ' ').trim();
-  if (!nick) throw new GameError('invalid_nick', 'Podaj nick.');
-  return [...nick].slice(0, NICK_MAX_LENGTH).join('').trim();
-}
 
 function cleanCode(value) {
   return typeof value === 'string' ? value.trim().toUpperCase() : '';
@@ -244,8 +236,8 @@ class Room {
     if (this.players.length >= MAX_PLAYERS) {
       throw new GameError('room_full', 'Pokój jest pełny.');
     }
-    const key = nick.toLocaleLowerCase('pl');
-    if (this.players.some((player) => player.nick.toLocaleLowerCase('pl') === key)) {
+    const key = nickKey(nick);
+    if (this.players.some((player) => nickKey(player.nick) === key)) {
       throw new GameError('nick_taken', 'Ten nick jest już zajęty.');
     }
 

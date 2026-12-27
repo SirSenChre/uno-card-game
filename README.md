@@ -54,6 +54,7 @@ Testy sprawdzają zasady gry, losowe partie dla 2–10 graczy, pokoje i powrót 
 
 - `server.js` – serwer HTTP i Socket.IO
 - `rooms.js` – pokoje, tokeny, host i limity czasu
+- `nicks.js` – czyszczenie i porównywanie nicków
 - `limits.js` – limity żądań, prób i połączeń
 - `game.js` – zasady gry, bez sieci
 - `public/` – pliki dla przeglądarki
@@ -101,7 +102,8 @@ Każdy ruch w `game.js` zwraca listę zdarzeń w kolejności, w jakiej zaszły: 
 ### Pokoje i powrót do gry
 
 - **Kod pokoju:** 4 znaki bez łatwych do pomylenia (0/O, 1/I/L). Wielkość liter nie ma znaczenia.
-- **Nick:** bez znaków niewidocznych, skracany do 16 znaków, w pokoju nie może się powtarzać.
+- **Nick:** skracany do 16 widocznych znaków, a złożone emoji (np. rodzina lub flaga) liczy się jako jeden. Znaki niewidoczne są usuwane, chyba że należą do poprawnego emoji. Nick dłuższy niż 200 znaków w zapisie albo z więcej niż 4 znakami łączącymi pod rząd jest odrzucany.
+- **Powtórzony nick:** w pokoju nie może się powtarzać. Wielkość liter i sposób zapisu nie mają znaczenia, więc „Żółw” z jednego znaku „ż” i z „z” z kropką to ten sam nick.
 - **Limit tury:** każda tura trwa najwyżej 60 s od jej początku, także dla obecnych graczy. Dobranie karty, rozłączenie i powrót nie zerują tego czasu. Po limicie serwer dobiera kartę, jeśli gracz jeszcze tego nie zrobił, i pasuje, także wtedy, gdy dobrana karta pasuje.
 - **Rozłączenie w trakcie partii:** miejsce i karty czekają do końca partii. W swojej turze rozłączona osoba ma 30 s od rozłączenia, a jeśli straciła połączenie wcześniej, to od początku tury. Nigdy nie wychodzi to poza limit 60 s.
 - **Dłuższa nieobecność:** po dwóch kolejnych turach pominiętych z powodu rozłączenia limit spada do 5 s. Powrót do gry zeruje ten licznik.

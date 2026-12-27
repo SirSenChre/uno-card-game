@@ -75,6 +75,11 @@ describe('pokoje', { concurrency: true }, () => {
     await rejected(guest.send('room:join', { code, nick: '<B>żółć</B> 1234' }), 'nick_taken');
     await guest.ok('room:join', { code, nick: '😀'.repeat(20) });
     assert.equal([...guest.state.players[1].nick].length, 16);
+
+    const other = await server.connect();
+    await other.ok('room:join', { code, nick: 'Żółw' });
+    const copy = await server.connect();
+    await rejected(copy.send('room:join', { code, nick: 'żółw'.normalize('NFD') }), 'nick_taken');
   });
 
   test('zły kod, pełny pokój i dołączanie w trakcie gry', async (t) => {
