@@ -503,9 +503,9 @@ async function startGame() {
     skipIds = await ask({
       title: absent.length === 1 ? 'Pominąć nieobecną osobę?' : 'Pominąć nieobecne osoby?',
       text: `Brak połączenia: ${absent.map(({ nick }) => nick).join(', ')}. `
-        + 'Pominięci stracą miejsce w pokoju. Jeśli zostaną w grze, serwer będzie za nich dobierał i pasował.',
+        + 'Po pominięciu miejsce w pokoju przepada. Bez pominięcia serwer będzie dobierał i pasował za nieobecnych.',
       options: [
-        { label: 'Zagraj bez nich', value: absent.map(({ id }) => id), className: 'primary' },
+        { label: 'Pomiń i zagraj', value: absent.map(({ id }) => id), className: 'primary' },
         { label: 'Zagraj ze wszystkimi', value: [] },
       ],
       isValid: () => isHost() && state.phase !== 'playing',
